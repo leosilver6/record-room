@@ -36,7 +36,7 @@ export const SPOTIFY_IDS = {
   eag: '2Lgsa7jbu86SK5zJVFCh3S', '52s': '1HmCO8VK98AU6EXPOjGYyI', cro: '17PK4yXNTBKQg5BSRIPvtd',
   bew: '1rpCHilZQkw84A3Y9czvMO', mot: '5rMOCuiWWbEBcHaKM69Hmv', a30: '21jF5jlMtzo94wbxmJ18aa',
   amk: '78bpIziExqiI9qztvNFlQu', unj: '58ufpQsJ1DS5kq4hhzQDiI', wwf: '3TSMSh5dai7WEnEGOoMXBZ',
-  phb: '16pB7hpl8BrrRNnlqUF6u9', sum: '3RDksSu4beLjc45EKe5vYO', spb: '533iPYg1ldPbMUpYqID1mh'
+  phb: '16pB7hpl8BrrRNnlqUF6u9', abg: '2cKZfaz7GiGtZEeQNj1RyR', bee: '3C4wWZRrQkuPx4PAnWnIpm', sum: '3RDksSu4beLjc45EKe5vYO', spb: '533iPYg1ldPbMUpYqID1mh'
 };
 // search words for records whose shelf title is too short to find on its own
 export const SEARCH = {

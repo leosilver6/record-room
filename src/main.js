@@ -530,7 +530,7 @@ function ui() {
   const h = {shelf: 'Tap a record on the shelf.', sleeve: 'Tap the sleeve to take the disc out, or tap outside it to put it back.', loaded: 'Tap the tone arm to play, or tap the record to put it away.',
     ready: note ? note : playing ? `Now spinning ${cur && cur.t}, ${sideName(cur)}.` : cueUp ? 'Needle lifted with the cue lever. Tap the lever to lower it.' : 'Stopped. Press START, or lift the arm to put the record away.',
     flip: 'Side finished. Turning the record over.'};
-  $('hint').textContent = phase === 'flip' ? h.flip : busy && phase !== 'shelf' ? '' : h[phase];
+  $('hint').textContent = note;                   // no instructions on screen; only a Spotify problem is shown
   $('sp').hidden = !(sp.hasClientId() && !sp.signedIn());
 
 }
