@@ -1,0 +1,725 @@
+import * as THREE from 'three';
+import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import {EXRLoader} from 'three/examples/jsm/loaders/EXRLoader.js';
+import {EffectComposer} from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js';
+import {BokehPass} from 'three/examples/jsm/postprocessing/BokehPass.js';
+import {ShaderPass} from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js';
+import HDRI from '@pmndrs/assets/hdri/apartment.exr.js';
+import {D} from './data.js';
+import * as sp from './spotify.js';
+import {cover} from './covers.js';
+
+const $ = i => document.getElementById(i);
+const M = matchMedia('(prefers-reduced-motion:reduce)').matches ? .05 : 1;
+const P = [[57,53,48,55],[60,57,62,55],[62,67,64,69],[55,60,57,62],[64,60,57,59],[53,58,60,55]];
+const R = D.map(([id,t,a,bg,fg,p,z,g,x],i) => ({id,t,a,bg,fg,p,z,g,x,i,k:0,n:P[i%6].map(m=>m+((i*5)%12)-5),s:.45+((i*7)%10)*.03}));
+
+/* ---------- renderer, scene, light ---------- */
+const renderer = new THREE.WebGLRenderer({canvas: $('gl'), antialias: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = .82;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0d0c10');
+const pm = new THREE.PMREMGenerator(renderer);
+{
+  const b64 = HDRI.slice(HDRI.indexOf(',') + 1), bin = atob(b64), buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  const d = new EXRLoader().parse(buf.buffer);
+  const t = new THREE.DataTexture(d.data, d.width, d.height, d.format, d.type); t.colorSpace = THREE.LinearSRGBColorSpace; t.flipY = false; t.needsUpdate = true;
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  scene.environment = pm.fromEquirectangular(t).texture; t.dispose();
+}
+scene.environmentIntensity = .5; scene.environmentRotation = new THREE.Euler(0, 2.2, 0);
+const camera = new THREE.PerspectiveCamera(40, 1, 1, 900);
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: 4}));
+composer.addPass(new RenderPass(scene, camera));
+const bokeh = new BokehPass(scene, camera, {focus: 150, aperture: .00009, maxblur: .006}); composer.addPass(bokeh);
+const film = new ShaderPass({uniforms: {tDiffuse: {value: null}, t: {value: 0}, v: {value: .34}, g: {value: .016}},
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float t, v, g; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + t) * 43758.5453); }
+    void main(){ vec4 c = texture2D(tDiffuse, vUv); vec2 d = vUv - .5; float vig = 1. - v * smoothstep(.25, .85, length(d * vec2(1., .85)));
+      c.rgb *= vig; c.rgb += (h(vUv * 917.) - .5) * g * (0.6 + 0.4 * (1. - dot(c.rgb, vec3(.33)))); gl_FragColor = c; }`});
+composer.addPass(film); composer.addPass(new OutputPass());
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+const key = new THREE.DirectionalLight('#ffd9ad', 1.6);
+key.position.set(70, 190, 150); key.target.position.set(0, 50, 20);
+key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, {left:-95, right:95, top:95, bottom:-95, near:50, far:420});
+key.shadow.bias = -.0004; key.shadow.normalBias = .3; key.shadow.radius = 6;
+scene.add(key, key.target);
+scene.add(new THREE.HemisphereLight('#aab4d8', '#3a2a20', .12));
+const spot = new THREE.SpotLight('#ffe2b8', 16000, 420, .5, .85, 1.6); spot.position.set(-30, 230, 150); spot.target.position.set(0, 60, 0); scene.add(spot, spot.target);
+
+/* ---------- procedural textures ---------- */
+function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function tex(c, rep, srgb = true) {
+  const t = new THREE.CanvasTexture(c); t.anisotropy = maxAniso;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); }
+  return t;
+}
+const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+function woodTex(base, dark, rep, horiz) {
+  const c = canvas(1024, 1024), x = c.getContext('2d');
+  x.fillStyle = base; x.fillRect(0, 0, 1024, 1024);
+  // broad tonal bands
+  for (let i = 0; i < 26; i++) { const px = rnd() * 1024, w = 30 + rnd() * 110; const g = x.createLinearGradient(px, 0, px + w, 0); const a = .05 + rnd() * .1; g.addColorStop(0, dark + '0)'); g.addColorStop(.5, dark + a + ')'); g.addColorStop(1, dark + '0)'); x.fillStyle = g; x.fillRect(px, 0, w, 1024); }
+  // fine fibres
+  for (let i = 0; i < 1500; i++) {
+    const px = rnd() * 1024, ph = rnd() * 6;
+    x.strokeStyle = (rnd() < .82 ? dark : 'rgba(255,225,190,') + (.03 + rnd() * .09) + ')';
+    x.lineWidth = .4 + rnd() * 1.3; x.beginPath(); x.moveTo(px, 0);
+    for (let y = 0; y <= 1024; y += 48) x.lineTo(px + Math.sin(y * .006 + ph) * 5 + Math.sin(y * .021 + px) * 1.5, y);
+    x.stroke();
+  }
+  // pores
+  for (let i = 0; i < 2600; i++) { x.fillStyle = dark + (.08 + rnd() * .18) + ')'; x.fillRect(rnd() * 1024, rnd() * 1024, .8, 3 + rnd() * 9); }
+  const t = tex(c, rep);
+  if (horiz) { t.center.set(.5, .5); t.rotation = Math.PI / 2; }
+  return t;
+}
+function wallTex() {
+  const c = canvas(512, 512), x = c.getContext('2d');
+  x.fillStyle = '#4b4651'; x.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 16000; i++) { x.fillStyle = `rgba(${rnd() < .5 ? '255,255,255' : '0,0,0'},${rnd() * .022})`; x.fillRect(rnd() * 512, rnd() * 512, 1 + rnd() * 2, 1 + rnd() * 2); }
+  for (let i = 0; i < 40; i++) { const px = rnd() * 512, py = rnd() * 512, g = x.createRadialGradient(px, py, 0, px, py, 60 + rnd() * 80); g.addColorStop(0, `rgba(${rnd() < .5 ? '255,255,255' : '0,0,0'},.02)`); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 512, 512); }
+  return tex(c, [3, 2]);
+}
+function floorTex() {
+  const c = canvas(1024, 1024), x = c.getContext('2d');
+  for (let p = 0; p < 8; p++) {
+    const sh = 18 + rnd() * 26; x.fillStyle = `rgb(${96 + sh},${62 + sh * .7},${38 + sh * .45})`; x.fillRect(p * 128, 0, 128, 1024);
+    for (let i = 0; i < 150; i++) { const px = p * 128 + rnd() * 128; x.strokeStyle = `rgba(40,20,8,${.04 + rnd() * .1})`; x.lineWidth = .5 + rnd() * 1.4; x.beginPath(); x.moveTo(px, 0); for (let y = 0; y <= 1024; y += 64) x.lineTo(px + Math.sin(y * .008 + px) * 3, y); x.stroke(); }
+    x.fillStyle = 'rgba(15,8,3,.55)'; x.fillRect(p * 128, 0, 2, 1024);
+    const off = rnd() * 1024; x.fillRect(p * 128, off, 128, 2.5); x.fillRect(p * 128, (off + 540) % 1024, 128, 2.5);
+  }
+  return tex(c, [8, 6]);
+}
+function matTex() {
+  const S = 512, c = canvas(S, S), x = c.getContext('2d');
+  x.fillStyle = '#101012'; x.fillRect(0, 0, S, S);
+  for (let rad = 30; rad < S / 2; rad += 9) { x.strokeStyle = 'rgba(255,255,255,.07)'; x.lineWidth = 2; x.beginPath(); x.arc(S / 2, S / 2, rad, 0, 7); x.stroke(); x.strokeStyle = 'rgba(0,0,0,.5)'; x.beginPath(); x.arc(S / 2, S / 2, rad + 3, 0, 7); x.stroke(); }
+  return tex(c);
+}
+function strobeTex() {
+  const c = canvas(512, 32), x = c.getContext('2d'); x.fillStyle = '#b9bcc4'; x.fillRect(0, 0, 512, 32);
+  x.fillStyle = '#3a3c42'; for (let i = 0; i < 64; i++) { x.fillRect(i * 8 + 1, 5, 4, 6); x.fillRect(i * 8 + 4, 15, 4, 5); x.fillRect(i * 8 + 2, 24, 3, 4); }
+  return tex(c, [3, 1]);
+}
+function sheenTex() {
+  const S = 512, c = canvas(S, S), x = c.getContext('2d');
+  if (!x.createConicGradient) return tex(c);
+  const g = x.createConicGradient(-.35, S / 2, S / 2);
+  const st = [[0, 0], [.035, .5], [.06, .95], [.085, .5], [.13, 0], [.5, 0], [.535, .28], [.56, .55], [.585, .28], [.63, 0], [1, 0]];
+  for (const [o, a] of st) g.addColorStop(o, `rgba(255,244,226,${a})`);
+  x.fillStyle = g; x.fillRect(0, 0, S, S);
+  // radial falloff so the streak sits on the grooves only
+  const rg = x.createRadialGradient(S / 2, S / 2, S * .17, S / 2, S / 2, S / 2); rg.addColorStop(0, 'rgba(0,0,0,1)'); rg.addColorStop(.06, 'rgba(0,0,0,0)'); rg.addColorStop(.93, 'rgba(0,0,0,0)'); rg.addColorStop(1, 'rgba(0,0,0,1)');
+  x.fillStyle = rg; x.fillRect(0, 0, S, S);
+  return tex(c);
+}
+function wrap(x, text, maxW) {
+  const out = []; let line = '';
+  for (const w of text.split(' ')) { const t = line ? line + ' ' + w : w; if (x.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; }
+  out.push(line); return out;
+}
+function artOn(x, r, S) {
+  const f = r.fg + '40';
+  x.fillStyle = f;
+  if (r.p === 1) { x.beginPath(); x.arc(S * .68, S * .66, S * .24, 0, 7); x.fill(); }
+  if (r.p === 2) for (let i = 0; i < 6; i++) x.fillRect(S * (.09 + i * .18), 0, S * .09, S);
+  if (r.p === 3) { x.beginPath(); x.moveTo(S * .56, 0); x.lineTo(S, 0); x.lineTo(S, S); x.lineTo(S * .06, S); x.closePath(); x.fill(); }
+}
+function paper(x, S) {
+  for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${rnd() < .5 ? '255,255,255' : '0,0,0'},${rnd() * .05})`; x.fillRect(rnd() * S, rnd() * S, 2, 2); }
+  const g = x.createRadialGradient(S / 2, S / 2, S * .35, S / 2, S / 2, S * .78);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.22)'); x.fillStyle = g; x.fillRect(0, 0, S, S);
+  // worn edges and corners
+  for (let i = 0; i < 260; i++) { const t = rnd() * S, e = rnd() * 7, side = rnd() * 4 | 0; x.fillStyle = `rgba(255,250,240,${.05 + rnd() * .14})`;
+    const [px, py] = side === 0 ? [t, e] : side === 1 ? [t, S - e] : side === 2 ? [e, t] : [S - e, t]; x.fillRect(px, py, 2 + rnd() * 5, 1 + rnd() * 2); }
+  for (const [cx, cy] of [[0, 0], [S, 0], [0, S], [S, S]]) { const g = x.createRadialGradient(cx, cy, 0, cx, cy, 26); g.addColorStop(0, 'rgba(255,250,240,.3)'); g.addColorStop(1, 'rgba(255,250,240,0)'); x.fillStyle = g; x.fillRect(cx - 26, cy - 26, 52, 52); }
+  // faint ring wear from the disc inside
+  x.strokeStyle = 'rgba(255,250,240,.06)'; x.lineWidth = 10; x.beginPath(); x.arc(S / 2, S / 2, S * .46, 0, 7); x.stroke();
+  x.lineWidth = 3; x.strokeStyle = 'rgba(0,0,0,.08)'; x.beginPath(); x.moveTo(S * .1, S * (.3 + rnd() * .4)); x.lineTo(S * (.2 + rnd() * .2), S * (.2 + rnd() * .6)); x.stroke();
+}
+function frontCanvas(r) {
+  const S = 512, c = canvas(S, S), x = c.getContext('2d');
+  if (r.img) x.drawImage(r.img, 0, 0, S, S);
+  else {
+    x.fillStyle = r.bg; x.fillRect(0, 0, S, S); artOn(x, r, S);
+    x.fillStyle = r.fg; x.textBaseline = 'top';
+    let fs = 58, ls;
+    for (; fs > 24; fs -= 2) { x.font = `800 ${fs}px Georgia,serif`; ls = wrap(x, r.t, S - 80); if (ls.length <= 3 && ls.every(l => x.measureText(l).width <= S - 80)) break; }
+    let y = 40; for (const l of ls) { x.fillText(l, 40, y, S - 80); y += fs * 1.08; }
+    let as = 28; do { x.font = `600 ${as}px system-ui,sans-serif`; as -= 1; } while (x.measureText(r.a).width > S - 80 && as > 14);
+    x.fillText(r.a, 40, y + 8);
+    if (r.x) { x.font = 'italic 600 26px Georgia,serif'; x.textAlign = 'right'; x.fillText(r.x, S - 30, S - 50); x.textAlign = 'left'; }
+  }
+  paper(x, S); return c;
+}
+function backCanvas(r) {
+  const S = 512, c = canvas(S, S), x = c.getContext('2d');
+  x.fillStyle = r.bg; x.fillRect(0, 0, S, S); x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(0, 0, S, S);
+  x.fillStyle = r.fg; x.font = '700 30px Georgia,serif'; x.textBaseline = 'top'; x.fillText(r.t, 36, 36, S - 72);
+  x.globalAlpha = .45; for (let i = 0; i < 10; i++) x.fillRect(36, 110 + i * 28, 150 + ((i * 53) % 220), 8);
+  x.globalAlpha = 1; paper(x, S); return c;
+}
+function spineCanvas(r) {
+  const W = Math.round(r.th / 31 * 1000 * 1.8), H = 1000, c = canvas(W, H), x = c.getContext('2d');
+  x.fillStyle = r.bg; x.fillRect(0, 0, W, H);
+  x.save(); x.translate(W / 2, H / 2); x.rotate(Math.PI / 2);
+  x.fillStyle = r.fg + '40';
+  if (r.p === 2) for (let i = 0; i < 6; i++) x.fillRect(-H / 2 + i * 170, -W / 2, 85, W);
+  if (r.p === 1) { x.beginPath(); x.arc(H * .32, 0, W * .5, 0, 7); x.fill(); }
+  x.fillStyle = r.fg; x.textAlign = 'center'; x.textBaseline = 'middle';
+  let size = Math.floor(W * .62), lines = [r.t];
+  for (; size > 14; size -= 1) { x.font = `800 ${size}px system-ui,sans-serif`; if (x.measureText(r.t).width <= H - 60) break; }
+  if (x.measureText(r.t).width > H - 60) { size = Math.floor(W * .4); x.font = `800 ${size}px system-ui,sans-serif`; lines = wrap(x, r.t, H - 60).slice(0, 2); }
+  lines.forEach((l, i) => x.fillText(l, 0, (i - (lines.length - 1) / 2) * size * 1.08));
+  x.restore();
+  const g = x.createLinearGradient(0, 0, W, 0); g.addColorStop(0, 'rgba(255,255,255,.18)'); g.addColorStop(.25, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,.32)');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.fillStyle = 'rgba(255,255,255,.22)'; x.fillRect(0, 0, W, 4);
+  return c;
+}
+function discCanvas(r, side) {
+  const S = 1024, c = canvas(S, S), x = c.getContext('2d'), C = S / 2;
+  x.fillStyle = '#060607'; x.fillRect(0, 0, S, S);
+  for (let rad = S * .2; rad < S * .485; rad += 1.6) { x.strokeStyle = `rgba(255,255,255,${.02 + rnd() * .055})`; x.lineWidth = 1; x.beginPath(); x.arc(C, C, rad, 0, 7); x.stroke(); }
+  let rad = S * .215; const gaps = 4 + ((r.i + side) % 3);
+  for (let i = 0; i < gaps; i++) { rad += (S * .25) / gaps * (.7 + rnd() * .6); if (rad > S * .47) break; x.strokeStyle = 'rgba(0,0,0,.85)'; x.lineWidth = 4; x.beginPath(); x.arc(C, C, rad, 0, 7); x.stroke(); x.strokeStyle = 'rgba(255,255,255,.07)'; x.lineWidth = 1; x.beginPath(); x.arc(C, C, rad + 3, 0, 7); x.stroke(); }
+  x.fillStyle = '#050506'; x.beginPath(); x.arc(C, C, S * .2, 0, 7); x.fill();
+  x.strokeStyle = 'rgba(255,255,255,.06)'; x.lineWidth = 1; x.beginPath(); x.arc(C, C, S * .185, 0, 7); x.stroke();
+  x.fillStyle = '#050506'; x.beginPath(); x.arc(C, C, S * .5, 0, 7); x.arc(C, C, S * .487, 0, 7, true); x.fill('evenodd');
+  for (let i = 0; i < 260; i++) { const a = rnd() * 7, rr = S * (.19 + rnd() * .3); x.fillStyle = `rgba(255,255,255,${.25 + rnd() * .5})`; x.fillRect(C + Math.cos(a) * rr, C + Math.sin(a) * rr, 1 + rnd() * 1.6, 1 + rnd() * 1.6); }
+  for (let i = 0; i < 8; i++) { const a = rnd() * 7, rr = S * (.22 + rnd() * .25); x.strokeStyle = `rgba(255,255,255,${.06 + rnd() * .08})`; x.lineWidth = 1; x.beginPath(); x.arc(C, C, rr, a, a + .2 + rnd() * .5); x.stroke(); }
+  const LR = S * .165;
+  x.fillStyle = r.bg; x.beginPath(); x.arc(C, C, LR, 0, 7); x.fill();
+  x.strokeStyle = r.fg + '66'; x.lineWidth = 2; x.beginPath(); x.arc(C, C, LR * .94, 0, 7); x.stroke();
+  x.fillStyle = r.fg; x.textAlign = 'center'; x.textBaseline = 'middle';
+  // every line must sit inside the circle at its own height
+  const chord = y => 2 * Math.sqrt(Math.max(0, (LR * .86) ** 2 - y * y));
+  const fit = (text, font, size, y) => { let s2 = size; do { x.font = `${font} ${s2}px ${font.includes('800') ? 'Georgia,serif' : 'system-ui,sans-serif'}`; s2--; } while (x.measureText(text).width > chord(y) && s2 > 10); x.fillText(text, C, C + y); };
+  let fs = 42, ls;
+  for (; fs > 18; fs -= 2) { x.font = `800 ${fs}px Georgia,serif`; ls = wrap(x, r.t, LR * 1.2); if (ls.length <= 3) break; }
+  ls.forEach((l, i) => fit(l, '800', fs, -LR * .5 + (i - (ls.length - 1) / 2) * fs * 1.05));
+  fit(r.a, '700', 26, LR * .36);
+  fit((side ? 'SIDE B' : 'SIDE A') + '  ·  ' + (r.z < .7 ? '45 RPM' : '33⅓ RPM'), '600', 18, LR * .62);
+  x.fillStyle = '#0a0a0b'; x.beginPath(); x.arc(C, C, 12, 0, 7); x.fill();
+  return c;
+}
+
+/* ---------- materials ---------- */
+const walnut = new THREE.MeshPhysicalMaterial({map: woodTex('#5a3620', 'rgba(24,10,3,', [1, 1], true), roughness: .6, envMapIntensity: .35});
+const walnutV = new THREE.MeshPhysicalMaterial({map: woodTex('#5a3620', 'rgba(24,10,3,', [1, 1], false), roughness: .6, envMapIntensity: .35});
+const oak = new THREE.MeshPhysicalMaterial({map: woodTex('#8a5c36', 'rgba(44,22,8,', [1, 1], true), roughness: .46, clearcoat: .35, clearcoatRoughness: .45});
+const oakV = new THREE.MeshPhysicalMaterial({map: woodTex('#8a5c36', 'rgba(44,22,8,', [1, 1], false), roughness: .5});
+const walnutLight = oak;
+const wallMat = new THREE.MeshStandardMaterial({map: wallTex(), roughness: .96});
+const paperMat = new THREE.MeshStandardMaterial({color: '#d8d0bf', roughness: .85});
+
+/* ---------- room: wall, bookcase, table, turntable ---------- */
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(700, 420), wallMat); wall.position.set(0, 100, -24); wall.receiveShadow = true; scene.add(wall);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(700, 500), new THREE.MeshPhysicalMaterial({map: floorTex(), roughness: .5, clearcoat: .3, clearcoatRoughness: .5})); floor.rotation.x = -Math.PI / 2; floor.position.set(0, -68, 220); floor.receiveShadow = true; scene.add(floor);
+const skirt = new THREE.Mesh(new THREE.BoxGeometry(700, 10, 1.6), new THREE.MeshStandardMaterial({color: '#d9d4cc', roughness: .6})); skirt.position.set(0, -63, -23.2); skirt.receiveShadow = true; scene.add(skirt);
+
+const ROWB = [58];                            // y of the shelf surface
+const W_IN = 67, PITCH = 2.35, REC_H = 31, REC_T = 1.8;
+const caseG = new THREE.Group(); scene.add(caseG);
+function box(w, h, d, mat, x, y, z, rad = .7) {
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 5, rad), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; caseG.add(m); return m;
+}
+box(W_IN + 6, 2.4, 36, walnut, 0, ROWB[0] - 1.2, 0);
+box(W_IN + 6, 2.4, 36, walnut, 0, ROWB[0] + 36.2, 0);
+box(2.6, 39.8, 36, walnutV, -W_IN / 2 - 1.3, ROWB[0] + 17.5, 0);
+box(2.6, 39.8, 36, walnutV, W_IN / 2 + 1.3, ROWB[0] + 17.5, 0);
+for (const m of [walnut, walnutV]) { m.envMap = scene.environment; m.envMapIntensity = .3; }
+const backP = new THREE.Mesh(new THREE.PlaneGeometry(W_IN + 2, 38), new THREE.MeshStandardMaterial({color: '#1c120b', roughness: .9, envMap: scene.environment, envMapIntensity: .25}));
+backP.position.set(0, ROWB[0] + 17.5, -17.4); backP.receiveShadow = true; caseG.add(backP);
+
+const table = new THREE.Group(); scene.add(table);
+function tbox(w, h, d, mat, x, y, z, rad = .4) { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, rad), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; table.add(m); return m; }
+const TZ = 36;
+tbox(88, 3, 54, oak, 0, 13.5, TZ, .8);
+tbox(80, 6, 2, oak, 0, 9, TZ + 23, .4); tbox(80, 6, 2, oak, 0, 9, TZ - 23, .4);
+for (const sx of [-1, 1]) for (const sz of [-1, 1]) tbox(4.5, 80, 4.5, oakV, sx * 40, -28, TZ + sz * 23);
+
+const TT = new THREE.Group(); TT.position.set(0, 15, TZ); scene.add(TT);
+{ const c = canvas(256, 256), x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 40, 128, 128, 128); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(.55, 'rgba(0,0,0,.45)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+  const ao = new THREE.Mesh(new THREE.PlaneGeometry(60, 48), new THREE.MeshBasicMaterial({map: tex(c), transparent: true, depthWrite: false})); ao.rotation.x = -Math.PI / 2; ao.position.set(0, 15.03, TZ); scene.add(ao); }
+function ttm(geo, mat, x, y, z, parent = TT) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; }
+// brushed-metal grain: fine streaks used as a roughness map
+function brushTex(rep, radial) {
+  const S = 512, c = canvas(S, S), x = c.getContext('2d'); x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 2400; i++) {
+    const v = 110 + rnd() * 60 | 0; x.strokeStyle = `rgba(${v},${v},${v},.5)`; x.lineWidth = .6 + rnd();
+    if (radial) { const r0 = rnd() * S / 2; x.beginPath(); x.arc(S / 2, S / 2, r0, rnd() * 7, rnd() * 7 + 1.5); x.stroke(); }
+    else { const y = rnd() * S, x0 = rnd() * S; x.beginPath(); x.moveTo(x0, y); x.lineTo(x0 + 60 + rnd() * 200, y); x.stroke(); }
+  }
+  return tex(c, rep, false);
+}
+function smudgeTex() {
+  const S = 512, c = canvas(S, S), x = c.getContext('2d'); x.fillStyle = '#1a1a1a'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 14; i++) {          // fingerprints and wipes raise roughness locally
+    const px = rnd() * S, py = rnd() * S, r = 20 + rnd() * 16;
+    for (let k = 0; k < 9; k++) { x.strokeStyle = `rgba(150,150,150,${.15 + rnd() * .15})`; x.lineWidth = 1.2; x.beginPath(); x.ellipse(px, py, r - k * 2, (r - k * 2) * 1.35, rnd(), 0, 7); x.stroke(); }
+  }
+  for (let i = 0; i < 4; i++) { const g = x.createLinearGradient(0, 0, S, S); x.strokeStyle = 'rgba(120,120,120,.25)'; x.lineWidth = 30 + rnd() * 30; x.beginPath(); x.moveTo(rnd() * S, rnd() * S); x.quadraticCurveTo(rnd() * S, rnd() * S, rnd() * S, rnd() * S); x.stroke(); }
+  for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(255,255,255,${rnd() * .5})`; x.fillRect(rnd() * S, rnd() * S, 1.5, 1.5); }
+  return tex(c, null, false);
+}
+const satinBlack = new THREE.MeshPhysicalMaterial({color: '#141416', metalness: .55, roughness: .42, roughnessMap: brushTex([2, 2]), anisotropy: .7, clearcoat: .5, clearcoatRoughness: .25});
+const plateMat = satinBlack;
+const alu = new THREE.MeshPhysicalMaterial({color: '#cfd2d8', metalness: 1, roughness: .3, roughnessMap: brushTex([1, 1], true), anisotropy: .8});
+const aluFlat = new THREE.MeshPhysicalMaterial({color: '#d4d6db', metalness: 1, roughness: .28, roughnessMap: brushTex([1, 1]), anisotropy: .8});
+const chrome = new THREE.MeshPhysicalMaterial({color: '#eceef2', metalness: 1, roughness: .07});
+const rubber = new THREE.MeshPhysicalMaterial({color: '#121214', roughness: .78});
+const veneer = new THREE.MeshPhysicalMaterial({map: woodTex('#4a2c18', 'rgba(20,8,2,', [1, 1], true), roughness: .32, clearcoat: .9, clearcoatRoughness: .14});
+
+const plinth = new THREE.Mesh(new RoundedBoxGeometry(46, 6.2, 36, 6, 1.4), veneer); plinth.position.y = 3.5; plinth.castShadow = plinth.receiveShadow = true; TT.add(plinth);
+const plate = new THREE.Mesh(new RoundedBoxGeometry(44.6, .6, 34.6, 4, .28), satinBlack); plate.position.y = 6.75; plate.castShadow = plate.receiveShadow = true; TT.add(plate);
+const PC = new THREE.Vector3(-5, 7, 2);      // platter centre in TT space
+// platter: polished rim with strobe dots, lathe-turned profile
+const platterGeo = new THREE.LatheGeometry([[0, 0], [15.2, 0], [15.75, .2], [15.75, 1.4], [15.6, 1.6], [0, 1.6]].map(([r, y]) => new THREE.Vector2(r, y)), 160);
+const strobe = strobeTex(); strobe.repeat.set(4, 1);
+const platter = new THREE.Mesh(platterGeo, new THREE.MeshPhysicalMaterial({map: strobe, metalness: 1, roughness: .2, anisotropy: .6})); platter.position.set(PC.x, PC.y, PC.z); platter.castShadow = platter.receiveShadow = true; TT.add(platter);
+const mat = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, .3, 128), [rubber, new THREE.MeshPhysicalMaterial({map: matTex(), roughness: .95}), rubber]); mat.position.set(PC.x, PC.y + 1.75, PC.z); mat.receiveShadow = true; TT.add(mat);
+const spindle = new THREE.Mesh(new THREE.CapsuleGeometry(.3, 1.1, 6, 20), chrome); spindle.position.set(PC.x, PC.y + 2.6, PC.z); TT.add(spindle);
+// feet: rubber with a chrome collar
+for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ttm(new THREE.CylinderGeometry(2.2, 2.5, 1.3, 40), rubber, x * 19.5, .1, z * 14.5); ttm(new THREE.TorusGeometry(2.25, .14, 10, 40), chrome, x * 19.5, .78, z * 14.5).rotation.x = Math.PI / 2; }
+// printed markings
+function lblCanvas(text) { const c = canvas(256, 64), g = c.getContext('2d'); g.fillStyle = '#c9ccd2'; g.font = '600 30px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 32); return c; }
+function label(text, x, z, w = 4) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshBasicMaterial({map: tex(lblCanvas(text)), transparent: true, depthWrite: false, opacity: .85})); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.07, z); TT.add(m); return m; }
+function hitBox(w, h, d, x, y, z, kind) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({transparent: true, opacity: 0, depthWrite: false})); m.position.set(x, y, z); m.userData.kind = kind; TT.add(m); return m; }
+// start/stop: a wide key sunk in a recess, with real travel
+ttm(new RoundedBoxGeometry(4.6, .3, 2.9, 3, .14), new THREE.MeshStandardMaterial({color: '#050506', roughness: .6}), -18.6, 6.97, 14.4);
+const btn = ttm(new RoundedBoxGeometry(4.1, .7, 2.4, 4, .3), aluFlat, -18.6, 7.25, 14.4);
+const BTN_Y = 7.25;
+label('START · STOP', -18.6, 16.75, 4.4);
+// speed: two keys, the selected one sits lower with its lamp lit
+const spd = {};
+for (const [k, x] of [['33', 11.6], ['45', 15.2]]) {
+  ttm(new RoundedBoxGeometry(2.9, .3, 2.3, 3, .12), new THREE.MeshStandardMaterial({color: '#050506', roughness: .6}), x, 6.97, 14.6);
+  const key = ttm(new RoundedBoxGeometry(2.4, .6, 1.8, 4, .24), aluFlat, x, 7.2, 14.6);
+  const lamp = new THREE.Mesh(new THREE.CircleGeometry(.22, 20), new THREE.MeshStandardMaterial({color: '#3a1a10', emissive: '#ff7a3a', emissiveIntensity: 0})); lamp.rotation.x = -Math.PI / 2; lamp.position.set(x, 7.06, 12.9); TT.add(lamp);
+  label(k, x, 16.5, 2.4); spd[k] = {key, lamp};
+}
+const hits = [hitBox(5, 3, 3.6, -18.6, 7.8, 14.6, 'start'), hitBox(3.4, 3, 3.6, 11.6, 7.8, 14.8, 'speed33'), hitBox(3.4, 3, 3.6, 15.2, 7.8, 14.8, 'speed45')];
+const led2 = new THREE.Mesh(new THREE.SphereGeometry(.26, 14, 14), new THREE.MeshStandardMaterial({color: '#401810', emissive: '#ff6a3a', emissiveIntensity: 2})); led2.position.set(-15.4, 7.1, 14.4); TT.add(led2);
+// 45 adapter in its well
+ttm(new THREE.CylinderGeometry(1.9, 1.9, .9, 48), alu, -19.4, 7.45, -14.2);
+ttm(new THREE.CylinderGeometry(.5, .5, .95, 24), new THREE.MeshStandardMaterial({color: '#0c0c0e'}), -19.4, 7.47, -14.2);
+
+// tonearm
+const PIV = new THREE.Vector3(16, 7, -10), L = 24;
+const armPivot = new THREE.Group(); armPivot.position.copy(PIV); TT.add(armPivot);
+const armLift = new THREE.Group(); armPivot.add(armLift);
+const base = ttm(new THREE.CylinderGeometry(2.6, 3, 2.6, 48), alu, PIV.x, 8.3, PIV.z);
+ttm(new THREE.TorusGeometry(2.62, .12, 10, 48), chrome, PIV.x, 9.6, PIV.z).rotation.x = Math.PI / 2;
+const tube = new THREE.Mesh(new THREE.CylinderGeometry(.3, .36, L - 4, 32), chrome); tube.rotation.z = Math.PI / 2; tube.position.set(-(L - 4) / 2 - 1.5, 3.4, 0); tube.castShadow = true; armLift.add(tube);
+const gimbal = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 2.4, 40), aluFlat); gimbal.position.set(0, 2.3, 0); gimbal.castShadow = true; armLift.add(gimbal);
+const yoke = new THREE.Mesh(new THREE.TorusGeometry(1.25, .28, 16, 48), chrome); yoke.position.set(0, 3.4, 0); yoke.rotation.y = Math.PI / 2; yoke.castShadow = true; armLift.add(yoke);
+const stub = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, 4, 24), chrome); stub.rotation.z = Math.PI / 2; stub.position.set(2, 3.4, 0); armLift.add(stub);
+const lift = new THREE.Mesh(new THREE.CapsuleGeometry(.11, 1.9, 4, 10), chrome); lift.rotation.x = Math.PI / 2; lift.position.set(-L + 1.6, 3.5, 1.5); armLift.add(lift);
+// arm rest post and cue lever on the deck
+const ARM_REST = Math.PI / 2;
+{ const rx = PIV.x - 15 * Math.cos(ARM_REST), rz = PIV.z + 15 * Math.sin(ARM_REST);
+  ttm(new THREE.CylinderGeometry(.4, .55, 3.7, 24), alu, rx, 8.85, rz);
+  ttm(new RoundedBoxGeometry(1.2, .55, 1.9, 3, .22), rubber, rx, 10.9, rz); }
+ttm(new THREE.CylinderGeometry(.75, .85, 1.3, 32), alu, PIV.x + 4.6, 7.65, PIV.z + 7);
+const leverP = new THREE.Group(); leverP.position.set(PIV.x + 4.6, 8.3, PIV.z + 7); TT.add(leverP);
+const lever = new THREE.Mesh(new THREE.CylinderGeometry(.17, .17, 3.4, 16), chrome); lever.position.y = 1.7; lever.castShadow = true; leverP.add(lever);
+const leverTip = new THREE.Mesh(new THREE.SphereGeometry(.38, 20, 20), new THREE.MeshPhysicalMaterial({color: '#18181c', roughness: .35, clearcoat: .6})); leverTip.position.y = 3.4; leverP.add(leverTip);
+leverP.rotation.x = .95;
+hits.push(hitBox(4.5, 5, 5, PIV.x + 4.6, 9, PIV.z + 8.6, 'cue'));
+const cw = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 3.2, 48), new THREE.MeshPhysicalMaterial({color: '#2a2a2e', roughness: .25, metalness: .9, roughnessMap: brushTex([1, 1], true)})); cw.rotation.z = Math.PI / 2; cw.position.set(4.3, 3.4, 0); cw.castShadow = true; armLift.add(cw);
+const headMat = new THREE.MeshPhysicalMaterial({color: '#18181c', roughness: .35, metalness: .6, clearcoat: .5, emissive: '#ffcf70', emissiveIntensity: 0});
+const head = new THREE.Mesh(new RoundedBoxGeometry(3.8, .6, 1.5, 3, .22), headMat); head.position.set(-L + .8, 3.2, 0); head.castShadow = true; armLift.add(head);
+const cart = new THREE.Mesh(new RoundedBoxGeometry(2.4, 1.3, 1.2, 3, .22), new THREE.MeshPhysicalMaterial({color: '#d9d9de', roughness: .25, metalness: .3, clearcoat: .8})); cart.position.set(-L + .6, 2.35, 0); armLift.add(cart);
+const stylus = new THREE.Mesh(new THREE.ConeGeometry(.12, .7, 12), new THREE.MeshStandardMaterial({color: '#e03030'})); stylus.position.set(-L + .2, 1.5, 0); stylus.rotation.x = Math.PI; armLift.add(stylus);
+const armHit = new THREE.Mesh(new THREE.BoxGeometry(L, 5, 6), new THREE.MeshBasicMaterial({transparent: true, opacity: 0, depthWrite: false})); armHit.position.set(-L / 2, 3, 0); armLift.add(armHit);
+armHit.userData.kind = 'arm';
+
+// hinged acrylic dust cover with smudges
+const lid = new THREE.Group(); lid.position.set(0, 7.1, -17.6); TT.add(lid);
+const acrylic = new THREE.MeshPhysicalMaterial({color: '#ffffff', metalness: 0, roughness: .06, roughnessMap: smudgeTex(), transparent: true, opacity: .08, clearcoat: .6, clearcoatRoughness: .05, envMapIntensity: .7, depthWrite: false, side: THREE.DoubleSide});
+const LW = 45.6, LD = 35.4, LH = 9;
+for (const [w, h, d, x, y, z] of [[LW, .35, LD, 0, LH, LD / 2], [LW, LH, .35, 0, LH / 2, LD], [LW, LH, .35, 0, LH / 2, 0], [.35, LH, LD, -LW / 2, LH / 2, LD / 2], [.35, LH, LD, LW / 2, LH / 2, LD / 2]]) {
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, .15), acrylic); m.position.set(x, y, z); m.renderOrder = 5; lid.add(m);
+}
+for (const x of [-14, 14]) ttm(new RoundedBoxGeometry(3, 1.6, 1.4, 3, .3), chrome, x, 7.8, -17.9);
+const LID_OPEN = -1.32;
+lid.rotation.x = 0;
+
+/* ---------- records on the shelf ---------- */
+let cnt = [0, 0];
+R.forEach(r => { r.row = 0; r.col = r.i; r.side = 0; r.ms = 0; });
+function sizeOf(r) { return r.z === 1 ? 31 : r.z > .7 ? 25.4 : 17.8; }
+const sleeveMats = r => [
+  new THREE.MeshPhysicalMaterial({map: tex(frontCanvas(r)), roughness: .55, clearcoat: .25, clearcoatRoughness: .45}),
+  new THREE.MeshStandardMaterial({map: tex(backCanvas(r)), roughness: .7}),
+  paperMat, paperMat,
+  new THREE.MeshStandardMaterial({map: tex(spineCanvas(r)), roughness: .6}),
+  paperMat];
+R.forEach(r => {
+  r.size = sizeOf(r);
+  r.th = r.z === 1 ? REC_T : r.z > .7 ? 1.5 : 1.1;
+  const g = new THREE.Mesh(new RoundedBoxGeometry(r.th, r.size, r.size, 2, Math.min(.18, r.th * .12)), sleeveMats(r));
+  g.castShadow = g.receiveShadow = true; r.mesh = g; g.userData.rec = r;
+  r.home = new THREE.Vector3(-W_IN / 2 + PITCH / 2 + .4 + r.col * PITCH, ROWB[r.row] + r.size / 2, 0);
+  r.home.z = (rnd() - .5) * 1.1; r.lean = 0;
+  g.position.copy(r.home); g.rotation.z = r.lean; scene.add(g);
+});
+function refreshCover(r) {
+  const m = r.mesh.material[0]; m.map.dispose(); m.map = tex(frontCanvas(r)); m.needsUpdate = true;
+}
+function loadCovers() { R.forEach(r => cover(r).then(im => { if (im) { r.img = im; refreshCover(r); } })); }
+// gravity: the records lean left as one stack, the first against the side wall and each resting face to face on the one before it
+const LEAN = .2;
+function restack(ms = 0, moving = null) {
+  const y0 = ROWB[0], c = Math.cos(LEAN), sn = Math.sin(LEAN), wl = -W_IN / 2 + .05;
+  let s = null, prevT = 0; const jobs = [];
+  for (const r of R) {
+    if (r.out) continue;
+    if (s === null) s = (wl + r.size * sn) * c + y0 * sn; else s += prevT + .03;
+    const x = (s - y0 * sn) / c;               // bottom-left corner resting on the shelf
+    const nh = new THREE.Vector3(x + r.th / 2 * c - r.size / 2 * sn, y0 + r.th / 2 * sn + r.size / 2 * c, r.home.z);
+    prevT = r.th; r.home = nh; r.lean = LEAN;
+    if (r === moving) continue;
+    if (ms) { const p0 = r.mesh.position.clone(), z0 = r.mesh.rotation.z; jobs.push(tw(ms + r.i * 12, p => { r.mesh.position.lerpVectors(p0, nh, p); r.mesh.rotation.z = lerp(z0, LEAN, p); }, t => 1 - Math.pow(1 - t, 3))); }
+    else { r.mesh.position.copy(nh); r.mesh.rotation.z = LEAN; }
+  }
+  return Promise.all(jobs);
+}
+restack();
+
+/* ---------- the disc ---------- */
+const discG = new THREE.Group(); scene.add(discG); discG.visible = false;
+const discM = new THREE.Mesh(new THREE.CylinderGeometry(15.2, 15.2, .3, 128), []);
+discM.castShadow = discM.receiveShadow = true; discG.add(discM);
+const vinylSide = new THREE.MeshPhysicalMaterial({color: '#050506', roughness: .35, clearcoat: 1, clearcoatRoughness: .1});
+const sheenMat = new THREE.MeshBasicMaterial({map: sheenTex(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .5, toneMapped: false});
+const sheen = new THREE.Mesh(new THREE.CircleGeometry(15.15, 96), sheenMat); sheen.rotation.x = -Math.PI / 2; sheen.position.y = .17; discG.add(sheen);
+const sheenB = sheen.clone(); sheenB.rotation.x = Math.PI / 2; sheenB.position.y = -.17; discG.add(sheenB);
+function setDisc(r) {
+  const mk = side => new THREE.MeshPhysicalMaterial({map: tex(discCanvas(r, side)), roughness: .3, metalness: .1, clearcoat: 1, clearcoatRoughness: .08});
+  for (const m of discM.material.slice ? discM.material.slice(1) : []) { m.map.dispose(); m.dispose(); }
+  discM.material = [vinylSide, mk(0), mk(1)];
+  const k = r.z === 1 ? 1 : r.z > .7 ? .83 : .58; discM.scale.set(k, 1, k); sheen.scale.set(k, k, 1); sheenB.scale.set(k, k, 1);
+}
+
+/* ---------- camera ---------- */
+const TH = Math.tan(THREE.MathUtils.degToRad(20));
+function fitDist(w, h) { const a = camera.aspect; return Math.max(w / (2 * TH * a), h / (2 * TH)); }
+const VIEWS = {
+  shelf: () => ({lx: 0, ly: 54, lz: 0, d: fitDist(78, 92), e: 4}),
+  sleeve: () => ({lx: 0, ly: 74, lz: 78, d: fitDist(38, 42), e: 0}),
+  sleeveOut: () => ({lx: 19, ly: 74, lz: 78, d: fitDist(76, 44), e: 0}),
+  close: () => ({lx: -2, ly: 24, lz: TZ + 1, d: fitDist(51, 44), e: 47})
+};
+let viewName = 'shelf', cs = VIEWS.shelf(), yaw = 0, pitch = 0, tYaw = 0, tPitch = 0, zf = 1, tZf = 1;
+function resize() {
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (!camTween) cs = VIEWS[viewName]();
+}
+addEventListener('resize', resize);
+function applyCam() {
+  const e = THREE.MathUtils.degToRad(cs.e) + pitch, ya = yaw;
+  const look = new THREE.Vector3(cs.lx, cs.ly, cs.lz);
+  const dd = cs.d * zf;
+  camera.position.set(look.x + dd * Math.cos(e) * Math.sin(ya), look.y + dd * Math.sin(e), look.z + dd * Math.cos(e) * Math.cos(ya));
+  camera.lookAt(look);
+}
+
+/* ---------- tweens ---------- */
+const io = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const out = t => 1 - Math.pow(1 - t, 3);
+const inn = t => t * t * t;
+const tweens = []; let camTween = false;
+function tw(ms, fn, ease = io) { return new Promise(res => tweens.push({t0: performance.now(), ms: Math.max(1, ms * M), fn, ease, res})); }
+const lerp = THREE.MathUtils.lerp;
+async function setView(name, ms) {
+  const from = {...cs}, to = VIEWS[name](), y0 = yaw, p0 = pitch, z0 = zf; viewName = name; camTween = true;
+  await tw(ms, p => { for (const k in to) cs[k] = lerp(from[k], to[k], p); yaw = lerp(y0, 0, p); pitch = lerp(p0, 0, p); zf = lerp(z0, 1, p); tYaw = tPitch = 0; tZf = 1; });
+  camTween = false; cs = VIEWS[name]();
+}
+
+/* ---------- music: Spotify when signed in, otherwise a silent clock so the arm still travels ---------- */
+let playing = false, note = '', seq = 0, lastPoll = 0;
+const FAKE = {split: 120000, total: 240000};       // two minutes a side when there is no album to go by
+const alOf = r => (r.al && r.al.tracks && r.al.tracks.length) ? r.al : FAKE;
+const sideStart = r => r.side ? alOf(r).split : 0;
+const sideEnd = r => r.side ? alOf(r).total : alOf(r).split;
+const sideFrac = r => THREE.MathUtils.clamp((r.ms - sideStart(r)) / Math.max(1, sideEnd(r) - sideStart(r)), 0, 1);
+function prefetch(r) { if (sp.signedIn() && !r.al) sp.album(r).then(al => { r.al = al; }).catch(() => {}); }
+async function startMusic(r) {
+  const my = ++seq; note = '';
+  if (!sp.signedIn()) { note = sp.hasClientId() ? 'Connect Spotify to hear this record.' : ''; ui(); return; }
+  try {
+    if (!r.al) r.al = await sp.album(r);
+    if (my !== seq || !playing) return;
+    if (!r.al) { note = 'This record is not on Spotify.'; ui(); return; }
+    if (r.ms < sideStart(r) || r.ms >= sideEnd(r)) r.ms = sideStart(r);
+    await sp.play(r.al, r.ms);
+  } catch (e) {
+    note = e.code === 'nodevice' ? 'Open the Spotify app on this device, then tap Play again.' : e.status === 403 ? 'Spotify playback needs a Premium account.' : 'Spotify did not start. Tap Play to try again.';
+    ui();
+  }
+}
+async function stopMusic(r) {
+  seq++; playing = false;
+  if (!sp.signedIn() || !r || !r.al) return;
+  const at = await sp.position(r.al); if (at !== null) r.ms = at;   // remember exactly where the needle was
+  sp.pause();
+}
+// keep the local clock in step with what Spotify is actually playing
+async function poll(r) {
+  if (!r.al || !sp.signedIn()) return;
+  const at = await sp.position(r.al); if (at !== null && playing && cur === r) r.ms = at;
+}
+
+/* ---------- state machine ---------- */
+let cur = null, phase = 'shelf', busy = false, spinV = 0, motorOn = false, cueUp = false, rpm = 33.33, ang = 0;
+const sleeveV = new THREE.Vector3(0, 74, 78);
+const DISC_REST_Y = 15 + 7 + 1.6 + .3 + .15 + .05;                          // world y of a disc on the mat
+const platterW = new THREE.Vector3(PC.x, 0, TZ + PC.z);                       // world x,z of the platter centre
+const armD = Math.hypot(PC.x - PIV.x, PC.z - PIV.z), armTh0 = Math.atan2(PC.z - PIV.z, -(PC.x - PIV.x));
+const thetaFor = rr => armTh0 + Math.acos(THREE.MathUtils.clamp((L * L + armD * armD - rr * rr) / (2 * L * armD), -1, 1));
+const UP_REST = 1.08, UP_LIFT = 1.45, UP_CUE = 1.2;
+function armPlay(r) {
+  const R0 = 15.2 * (r.z === 1 ? 1 : r.z > .7 ? .83 : .58), outer = R0 * .93, inner = Math.max(5.6, R0 * .44);
+  return thetaFor(lerp(outer, inner, sideFrac(r)));
+}
+let armTheta = ARM_REST, armUp = UP_REST;
+const applyArm = () => { armPivot.rotation.y = armTheta; armLift.position.y = armUp; };
+const OUT_X = 38;                                   // disc fully clear of a 31.5 cm sleeve
+const sp33 = () => Math.round(rpm) === 45 ? '45' : '33';
+const sideName = r => r.side ? 'side B' : 'side A';
+const flatRx = r => r.side ? Math.PI : 0;           // disc lying flat with the current side up
+
+function ui() {
+  const h = {shelf: 'Tap a record on the shelf.', sleeve: 'Tap the sleeve to take the disc out.', loaded: 'Tap the tone arm to drop the needle.',
+    ready: note ? note : playing ? `Now spinning ${cur && cur.t}, ${sideName(cur)}.` : cueUp ? 'Needle lifted with the cue lever. Tap the lever to lower it.' : 'Stopped. Press Start on the turntable or Play below.',
+    flip: 'Side finished. Turning the record over.'};
+  $('hint').textContent = phase === 'flip' ? h.flip : busy && phase !== 'shelf' ? '' : h[phase];
+  $('play').disabled = busy || phase !== 'ready'; $('play').textContent = motorOn && phase === 'ready' ? 'Pause' : 'Play';
+  $('back').disabled = busy || phase === 'shelf';
+  $('sp').style.display = sp.hasClientId() && !sp.signedIn() ? '' : 'none';
+}
+// keep sound and spin in step with motor, needle and cue
+function sync() {
+  const want = phase === 'ready' && motorOn && !cueUp && armUp < .2;
+  if (want && !playing) { playing = true; startMusic(cur); }
+  if (!want && playing) stopMusic(cur);
+  if (!want) note = '';
+  led2.material.emissiveIntensity = motorOn ? 3 : .3;
+  ui();
+}
+const pulledScale = r => .9 / r.th;
+async function slideOut(r) {
+  const z0 = r.mesh.position.z;
+  await tw(650, p => { r.mesh.position.z = z0 + 34 * p; r.mesh.rotation.z = r.lean * (1 - p); }, io);
+  r.out = true; restack(520);                 // the records to its right settle into the gap
+  const p0 = r.mesh.position.clone(), ps = pulledScale(r);
+  await Promise.all([tw(1150, p => {
+    r.mesh.position.set(lerp(p0.x, sleeveV.x, p), lerp(p0.y, sleeveV.y, p), lerp(p0.z, sleeveV.z, p));
+    r.mesh.rotation.y = -Math.PI / 2 * p; r.mesh.scale.x = lerp(1, ps, p);
+  }), setView('sleeve', 1150)]);
+}
+async function slideIn(r) {
+  r.out = false; restack(700, r);             // its neighbours make room before it goes back in
+  const p0 = r.mesh.position.clone(), s0 = r.mesh.scale.x, ry = r.mesh.rotation.y, h = r.home;
+  await tw(1100, p => { r.mesh.position.set(lerp(p0.x, h.x, p), lerp(p0.y, h.y, p), lerp(p0.z, 34, p)); r.mesh.rotation.y = lerp(ry, 0, p); r.mesh.scale.x = lerp(s0, 1, p); });
+  await tw(650, p => { r.mesh.position.z = lerp(34, h.z, p); r.mesh.rotation.z = r.lean * p; });
+}
+const discPose = (pos, rx) => { discG.position.copy(pos); discG.rotation.x = rx; };
+const bez = (a, b, c, t) => new THREE.Vector3().copy(a).multiplyScalar((1 - t) * (1 - t)).addScaledVector(b, 2 * (1 - t) * t).addScaledVector(c, t * t);
+const aboveP = () => new THREE.Vector3(platterW.x, 52, platterW.z);
+const UPRIGHT = Math.PI / 2;                        // disc spin angle at which the label reads upright to the viewer
+const outV = () => new THREE.Vector3(OUT_X, sleeveV.y, sleeveV.z);
+const midV = () => new THREE.Vector3(46, 58, 96);
+const TWO = Math.PI * 2;
+// the record sits on the platter, so both share one angle
+function seat() { discM.rotation.y = UPRIGHT + (cur && cur.side ? -ang : ang); }
+
+async function pull(r) {
+  if (busy) return; busy = true;
+  if (cur) await putBack(true);
+  cur = r; setDisc(r); prefetch(r); ui(); await slideOut(r);
+  discG.visible = true; discM.rotation.y = UPRIGHT; discPose(sleeveV.clone(), Math.PI / 2);
+  phase = 'sleeve'; busy = false; ui();
+}
+async function takeOut() {
+  if (busy || phase !== 'sleeve') return; busy = true; ui(); const r = cur;
+  // slide the disc straight out of the open edge, in the sleeve's own plane, until it is fully clear
+  await Promise.all([tw(1000, p => { discG.position.x = OUT_X * p; }), setView('sleeveOut', 1000)]);
+  const a = discG.position.clone(), b = midV(), c = aboveP(), rx1 = flatRx(r);
+  // the sleeve goes home while the camera pans down and the disc follows
+  await Promise.all([
+    slideIn(r),
+    setView('close', 1900),
+    openLid(true),
+    tw(1900, p => { discPose(bez(a, b, c, p), lerp(Math.PI / 2, rx1, p)); })
+  ]);
+  await tw(1050, p => { discPose(new THREE.Vector3(c.x, lerp(c.y, DISC_REST_Y, p), c.z), rx1); }, t => io(t));
+  ang = Math.round(ang / TWO) * TWO; seat();
+  discG.position.y = DISC_REST_Y; phase = 'loaded'; busy = false; ui();
+}
+// a real tonearm: the cue lever raises it, it swings across slowly, then the damped cue lowers it
+async function moveArm(t1, up1) {
+  const t0 = armTheta, u0 = armUp;
+  cueLever(true);
+  await tw(650, p => { armUp = lerp(u0, UP_LIFT, p); applyArm(); }, out);
+  await tw(1500, p => { armTheta = lerp(t0, t1, p); armUp = UP_LIFT + Math.sin(p * Math.PI) * .12; applyArm(); }, io);
+  cueLever(false);
+  await tw(up1 === 0 ? 1700 : 900, p => { armUp = lerp(UP_LIFT, up1, p); applyArm(); }, t => 1 - Math.pow(1 - t, 2.2));
+}
+function cueLever(up) { const a0 = leverP.rotation.x, a1 = up ? .15 : .95; tw(300, p => { leverP.rotation.x = lerp(a0, a1, p); }); }
+async function armTap() {
+  if (busy) return;
+  if (phase === 'loaded') {
+    busy = true; ui(); cueUp = false;
+    if (!motorOn) { motorOn = true; sync(); }
+    await moveArm(armPlay(cur), 0);
+    phase = 'ready'; busy = false; sync();
+  } else if (phase === 'ready') {
+    busy = true; cueUp = true; sync(); cueUp = false;
+    await moveArm(ARM_REST, UP_REST); motorOn = false; phase = 'loaded';
+    busy = false; sync();
+  }
+}
+async function cueTap() {
+  if (busy || phase !== 'ready') return;
+  busy = true; cueUp = !cueUp; cueLever(cueUp); if (cueUp) sync();
+  const u0 = armUp, u1 = cueUp ? UP_CUE : 0;
+  await tw(cueUp ? 600 : 1700, p => { armUp = lerp(u0, u1, p); applyArm(); }, cueUp ? out : t => 1 - Math.pow(1 - t, 2.2));
+  busy = false; sync();
+}
+// a key that travels down and springs back
+const backOut = t => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
+function press(m, y0, depth, hold = 0) { return tw(70, p => { m.position.y = y0 - depth * p; }, t => t).then(() => tw(220, p => { m.position.y = y0 - depth + (depth - hold) * p; }, backOut)); }
+function startTap() {
+  if (phase !== 'loaded' && phase !== 'ready') return;
+  press(btn, BTN_Y, .3); motorOn = !motorOn; sync();
+}
+function showSpeed() { for (const k of ['33', '45']) { const on = sp33() === k, o = spd[k]; o.lamp.material.emissiveIntensity = on ? 2.4 : 0; const y = on ? 7.08 : 7.2; tw(160, p => { o.key.position.y = lerp(o.key.position.y, y, p); }); } }
+function speedTap(k) {
+  if (phase !== 'loaded' && phase !== 'ready') return;
+  if (sp33() === k) { press(spd[k].key, 7.08, .1); return; }
+  rpm = k === '45' ? 45 : 33.33; showSpeed();
+  ui();
+}
+function openLid(open) { const a0 = lid.rotation.x, a1 = open ? LID_OPEN : 0; return tw(open ? 1300 : 1500, p => { lid.rotation.x = lerp(a0, a1, p); }, io); }
+async function playToggle() {
+  if (busy || phase !== 'ready') return;
+  motorOn = !motorOn; sync();
+}
+// bring the platter to rest with the label upright
+async function settle() {
+  motorOn = false; sync();
+  const a0 = ang, tgt = Math.floor(a0 / TWO) * TWO - (spinV > .5 ? TWO * .5 : 0), t = Math.floor(tgt / TWO) * TWO;
+  spinV = 0; await tw(900, p => { ang = lerp(a0, t, p); seat(); }, out);
+}
+async function flipSide() {
+  if (busy) return; busy = true; const r = cur; phase = 'flip'; cueUp = true; sync(); cueUp = false;
+  await moveArm(ARM_REST, UP_REST);
+  await settle();
+  const c = discG.position.clone(), rx0 = flatRx(r), up = c.clone().setY(c.y + 16);
+  await tw(700, p => discPose(new THREE.Vector3(c.x, lerp(c.y, up.y, p), c.z), rx0), out);
+  await tw(1100, p => discPose(new THREE.Vector3(c.x, up.y + Math.sin(p * Math.PI) * 4, c.z + Math.sin(p * Math.PI) * 6), rx0 + Math.PI * p), io);
+  r.side ^= 1; r.ms = sideStart(r);
+  await tw(950, p => discPose(new THREE.Vector3(c.x, lerp(up.y, c.y, p), c.z), flatRx(r)), t => io(t));
+  ang = Math.round(ang / TWO) * TWO; seat();
+  motorOn = true; sync();
+  await moveArm(armPlay(r), 0);
+  phase = 'ready'; busy = false; sync();
+}
+async function putBack(silent) {
+  if (busy && !silent) return; busy = true; const r = cur;
+  if (phase === 'ready' || phase === 'loaded') {
+    const wasReady = phase === 'ready'; cueUp = true; sync(); cueUp = false;
+    if (wasReady || armTheta !== ARM_REST) await moveArm(ARM_REST, UP_REST);
+    phase = 'loaded'; await settle();
+    const c = discG.position.clone(), top = aboveP(), rx0 = flatRx(r);
+    discM.rotation.y = UPRIGHT;
+    await tw(800, p => discPose(new THREE.Vector3(c.x, lerp(c.y, top.y, p), c.z), rx0), out);
+    openLid(false);
+    // the sleeve comes out to meet the disc; the disc waits clear of it, then glides in through the open edge
+    const sl = (async () => { const z0 = r.mesh.position.z; await tw(650, p => { r.mesh.position.z = z0 + 34 * p; r.mesh.rotation.z = r.lean * (1 - p); }); r.out = true; restack(520); const p0 = r.mesh.position.clone(), ps = pulledScale(r); await tw(1250, p => { r.mesh.position.set(lerp(p0.x, sleeveV.x, p), lerp(p0.y, sleeveV.y, p), lerp(p0.z, sleeveV.z, p)); r.mesh.rotation.y = -Math.PI / 2 * p; r.mesh.scale.x = lerp(1, ps, p); }); })();
+    await Promise.all([sl, setView('sleeveOut', 1900), tw(1900, p => discPose(bez(top, midV(), outV(), p), lerp(rx0, Math.PI / 2, p)))]);
+    await Promise.all([tw(1000, p => { discG.position.x = OUT_X * (1 - p); }), setView('sleeve', 1000)]);
+    discG.visible = false;
+  } else if (phase === 'sleeve') { discG.visible = false; }
+  await Promise.all([slideIn(r), setView('shelf', 1750)]);
+  armTheta = ARM_REST; armUp = UP_REST; applyArm();
+  r.side = 0; r.ms = 0;                              // back in its sleeve, it starts from the top next time
+  cur = null; phase = 'shelf'; busy = false; ui();
+}
+
+/* ---------- input: tap to select, drag to look around, pinch or scroll to zoom ---------- */
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null; const pts = new Map(); let pinch0 = 0, zf0 = 1;
+const cvs = $('gl');
+function pick(e) {
+  const rc = cvs.getBoundingClientRect(); ptr.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(ptr, camera);
+  const targets = phase === 'shelf' ? R.map(r => r.mesh) : phase === 'sleeve' ? [cur.mesh] : [armHit, ...hits];
+  const hit = ray.intersectObjects(targets, false)[0]; return hit && hit.object;
+}
+cvs.addEventListener('pointerdown', e => {
+  pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); cvs.setPointerCapture(e.pointerId);
+  if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zf0 = tZf; if (down) down.moved = true; return; }
+  down = {x: e.clientX, y: e.clientY, t: performance.now(), yaw: tYaw, pitch: tPitch, moved: false};
+});
+cvs.addEventListener('pointermove', e => {
+  if (pts.has(e.pointerId)) pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (pts.size === 2) return;
+  if (!down) { cvs.style.cursor = pick(e) ? 'pointer' : 'default'; return; }
+  const dx = e.clientX - down.x, dy = e.clientY - down.y; if (Math.hypot(dx, dy) > 6) down.moved = true;
+});
+const endPtr = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = 0; };
+cvs.addEventListener('pointercancel', e => { endPtr(e); down = null; });
+cvs.addEventListener('pointerup', e => {
+  endPtr(e); const d = down; if (pts.size === 0) down = null; if (!d || d.moved || performance.now() - d.t > 600) return;
+  sp.unlock();
+  const o = pick(e); if (!o) return;
+  const k = o.userData.kind;
+  if (k === 'start') return startTap();
+  if (k === 'speed33') return speedTap('33');
+  if (k === 'speed45') return speedTap('45');
+  if (k === 'cue') return cueTap();
+  if (busy) return;
+  if (phase === 'shelf') pull(o.userData.rec); else if (phase === 'sleeve') takeOut(); else armTap();
+});
+
+$('play').onclick = () => { sp.unlock(); playToggle(); }; $('back').onclick = () => putBack();
+$('sp').onclick = () => sp.signIn();
+addEventListener('keydown', e => { if (e.key === 'Escape' && phase !== 'shelf') putBack(); });
+
+/* ---------- loop ---------- */
+let last = performance.now();
+function frame(now) {
+  const realDt = Math.min(1, (now - last) / 1000), dt = Math.min(.05, realDt); last = now;
+  for (let i = tweens.length - 1; i >= 0; i--) { const t = tweens[i], p = Math.min(1, (now - t.t0) / t.ms); t.fn(t.ease(p)); if (p >= 1) { tweens.splice(i, 1); t.res(); } }
+  if (!camTween) { yaw += (tYaw - yaw) * Math.min(1, dt * 8); pitch += (tPitch - pitch) * Math.min(1, dt * 8); if (!down && Math.abs(tYaw) + Math.abs(tPitch) > 0 && phase === 'shelf' && false) {} }
+  if (!camTween) zf += (tZf - zf) * Math.min(1, dt * 8);
+  const w = rpm * Math.PI / 30; spinV += ((motorOn ? w : 0) - spinV) * Math.min(1, dt * (motorOn ? 1.6 : 1.1));
+  if (spinV > 1e-3) { ang -= spinV * dt; if (phase === 'loaded' || phase === 'ready') seat(); }
+  platter.rotation.y = mat.rotation.y = ang;
+  if (playing && cur) { cur.ms += realDt * 1000; if (now - lastPoll > 2500) { lastPoll = now; poll(cur); } }
+  if (phase === 'ready' && playing && !busy && cur && cur.ms >= sideEnd(cur)) flipSide();
+  headMat.emissiveIntensity = phase === 'loaded' && !busy ? .6 + .5 * Math.sin(now / 260) : 0;
+  if (phase === 'ready' && !busy && cur) { armTheta = armPlay(cur); if (!cueUp) armUp = playing ? .03 * Math.sin(ang) + .03 : 0; applyArm(); }
+  applyCam();
+  bokeh.uniforms.focus.value = camera.position.distanceTo(new THREE.Vector3(cs.lx, cs.ly, cs.lz)); film.uniforms.t.value = (now % 10000) / 1000;
+  composer.render(); requestAnimationFrame(frame);
+}
+applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
+sp.handleRedirect().catch(() => {}).then(() => { sp.warmUp(); loadCovers(); ui(); });
+window.__rr = {armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }};
