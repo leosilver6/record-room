@@ -1,0 +1,142 @@
+// Spotify sign-in (PKCE, so only the public client ID is needed), album lookup and playback.
+// Playback uses the Web Playback SDK where the browser supports it (desktop), and otherwise
+// plays on the Spotify app that is open on the same account (Spotify Connect), which is how
+// it works on a phone.
+import {SPOTIFY_IDS, SEARCH} from './data.js';
+
+const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || '';
+const SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state';
+const REDIRECT = location.origin + location.pathname;
+const API = 'https://api.spotify.com/v1';
+const store = {
+  get: k => { try { return JSON.parse(localStorage.getItem('rr-' + k)); } catch (e) { return null; } },
+  set: (k, v) => { try { localStorage.setItem('rr-' + k, JSON.stringify(v)); } catch (e) {} }
+};
+
+export const hasClientId = () => !!CLIENT_ID;
+let tok = store.get('sp-token');
+export const signedIn = () => !!(tok && tok.refresh);
+
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export async function signIn() {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  const state = b64url(crypto.getRandomValues(new Uint8Array(12)));
+  sessionStorage.setItem('rr-pkce', JSON.stringify({verifier, state}));
+  const q = new URLSearchParams({client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES, code_challenge_method: 'S256', code_challenge: challenge, state});
+  location.assign('https://accounts.spotify.com/authorize?' + q);
+}
+export function signOut() { tok = null; store.set('sp-token', null); }
+
+async function tokenRequest(params) {
+  const r = await fetch('https://accounts.spotify.com/api/token', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams({client_id: CLIENT_ID, ...params})});
+  if (!r.ok) throw new Error('token ' + r.status);
+  const j = await r.json();
+  tok = {access: j.access_token, refresh: j.refresh_token || (tok && tok.refresh), exp: Date.now() + (j.expires_in - 60) * 1000};
+  store.set('sp-token', tok); return tok.access;
+}
+// finish the sign-in redirect, if this page load is one
+export async function handleRedirect() {
+  const p = new URLSearchParams(location.search), code = p.get('code');
+  if (!code && !p.get('error')) return;
+  const saved = JSON.parse(sessionStorage.getItem('rr-pkce') || 'null');
+  history.replaceState(null, '', REDIRECT);
+  if (code && saved && saved.state === p.get('state')) await tokenRequest({grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: saved.verifier});
+  sessionStorage.removeItem('rr-pkce');
+}
+async function accessToken() {
+  if (!signedIn()) return null;
+  if (Date.now() < tok.exp) return tok.access;
+  try { return await tokenRequest({grant_type: 'refresh_token', refresh_token: tok.refresh}); } catch (e) { signOut(); return null; }
+}
+async function api(path, opts = {}) {
+  const t = await accessToken(); if (!t) throw new Error('signed out');
+  const r = await fetch(API + path, {...opts, headers: {Authorization: 'Bearer ' + t, 'Content-Type': 'application/json', ...(opts.headers || {})}});
+  if (r.status === 204 || r.status === 202) return null;
+  if (!r.ok) { const e = new Error('spotify ' + r.status); e.status = r.status; throw e; }
+  const text = await r.text(); return text ? JSON.parse(text) : null;
+}
+
+/* ---------- albums: cover image and the track list, split into two sides ---------- */
+const cache = store.get('sp-albums') || {};
+export const cachedAlbum = id => cache[id] || null;
+export async function album(rec) {
+  if (cache[rec.id] && cache[rec.id].v === 2) return cache[rec.id];
+  let id = SPOTIFY_IDS[rec.id];
+  if (!id) {
+    const q = SEARCH[rec.id] || `album:${rec.t} artist:${rec.a}`;
+    const j = await api('/search?type=album&limit=5&q=' + encodeURIComponent(q));
+    const items = (j && j.albums && j.albums.items || []).filter(Boolean);
+    if (!items.length) return null;
+    id = items[0].id;
+  }
+  const a = await api('/albums/' + id);
+  const tracks = [];
+  for (let page = a.tracks; page; page = page.next ? await api(page.next.replace(API, '')) : null) tracks.push(...page.items.map(t => ({uri: t.uri, ms: t.duration_ms})));
+  const total = tracks.reduce((s, t) => s + t.ms, 0);
+  // side A ends at the track boundary nearest the halfway point
+  let acc = 0, split = 0, best = Infinity;
+  for (const t of tracks) { acc += t.ms; const d = Math.abs(acc - total / 2); if (d < best) { best = d; split = acc; } }
+  const img = (a.images || []).slice().sort((x, y) => (y.width || 0) - (x.width || 0))[0];
+  cache[rec.id] = {v: 2, id, uri: a.uri, name: a.name, image: img && img.url, tracks, total, split};
+  store.set('sp-albums', cache); return cache[rec.id];
+}
+// where a position in the whole album falls: which track and how far into it
+function locate(al, ms) {
+  let acc = 0;
+  for (let i = 0; i < al.tracks.length; i++) { if (ms < acc + al.tracks[i].ms) return {i, pos: ms - acc}; acc += al.tracks[i].ms; }
+  return {i: al.tracks.length - 1, pos: 0};
+}
+function albumMs(al, track, pos) {
+  const uris = [track.uri, track.linked_from && track.linked_from.uri]; let acc = 0;
+  for (const t of al.tracks) { if (uris.includes(t.uri)) return acc + pos; acc += t.ms; }
+  return null;
+}
+
+/* ---------- playback ---------- */
+let sdkPlayer = null, sdkDevice = null, sdkLoading = null;
+const sdkOk = () => !/iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+function loadSdk() {
+  if (sdkLoading) return sdkLoading;
+  sdkLoading = new Promise(res => {
+    if (!sdkOk()) return res(null);
+    window.onSpotifyWebPlaybackSDKReady = () => {
+      const p = new window.Spotify.Player({name: 'Record Room', getOAuthToken: cb => accessToken().then(cb), volume: .8});
+      p.addListener('ready', ({device_id}) => { sdkPlayer = p; sdkDevice = device_id; res(device_id); });
+      p.addListener('not_ready', () => { sdkDevice = null; });
+      for (const ev of ['initialization_error', 'authentication_error', 'account_error']) p.addListener(ev, () => res(null));
+      p.connect();
+    };
+    const s = document.createElement('script'); s.src = 'https://sdk.scdn.co/spotify-player.js'; s.onerror = () => res(null); document.head.appendChild(s);
+    setTimeout(() => res(null), 10000);
+  });
+  return sdkLoading;
+}
+export function warmUp() { if (signedIn()) loadSdk(); }
+// called inside a tap so that mobile browsers allow sound
+export function unlock() { if (sdkPlayer && sdkPlayer.activateElement) sdkPlayer.activateElement(); }
+
+async function device() {
+  const d = await loadSdk(); if (d) return d;
+  const j = await api('/me/player/devices');
+  const list = (j && j.devices) || [];
+  const pick = list.find(x => x.is_active) || list.find(x => x.type === 'Smartphone') || list[0];
+  return pick ? pick.id : null;
+}
+
+// play an album from a position (in ms from the start of the whole album)
+export async function play(al, ms) {
+  const dev = await device();
+  if (!dev) throw Object.assign(new Error('no device'), {code: 'nodevice'});
+  const {i, pos} = locate(al, ms);
+  await api('/me/player/play?device_id=' + dev, {method: 'PUT', body: JSON.stringify({context_uri: al.uri, offset: {position: i}, position_ms: Math.floor(pos)})});
+}
+export async function pause() { try { if (sdkPlayer) await sdkPlayer.pause(); else await api('/me/player/pause', {method: 'PUT'}); } catch (e) {} }
+// the current position in the album, or null if something else is playing
+export async function position(al) {
+  try {
+    if (sdkPlayer) { const s = await sdkPlayer.getCurrentState(); if (!s || !s.track_window.current_track) return null; return albumMs(al, s.track_window.current_track, s.position); }
+    const j = await api('/me/player'); if (!j || !j.item) return null;
+    return albumMs(al, j.item, j.progress_ms);
+  } catch (e) { return null; }
+}
