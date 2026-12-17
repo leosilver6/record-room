@@ -27,6 +27,8 @@ export const D=[
  ['sum','Steven Universe: The Movie','Original Soundtrack','#f5a3c7','#3b2050',1,.83,2,'10 inch'],
  ['su1','Steven Universe, Vol. 1','Original Soundtrack','#7b5aa6','#ffe8f2',3,.83,2,'10 inch'],
  ['spb','Spiral Bound','Rebecca Sugar','#e9e4f2','#3c3260',2,.83,2,'10 inch']];
+// disc colour where the standard pressing is known to be coloured; everything else is black
+export const VINYL={bew:'#d9661f',sum:'#ec8fb6',spb:'#efa4c0',atl:'#4f93c9'};
 
 // Spotify album ids that were checked by hand. Records without one are found by search the first time.
 export const SPOTIFY_IDS = {

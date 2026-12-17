@@ -30,6 +30,8 @@ function loadImage(url) {
 }
 // resolves to an <img> of the cover, or null
 export async function cover(rec) {
+  // covers shipped with the site come first, so they show with no sign-in and no lookup
+  try { return await loadImage(import.meta.env.BASE_URL + 'covers/' + rec.id + '.jpg'); } catch (e) {}
   if (sp.signedIn()) {
     try { const al = await sp.album(rec); if (al && al.image) return await loadImage(al.image); } catch (e) {}
   } else {

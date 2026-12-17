@@ -7,7 +7,7 @@ import {BokehPass} from 'three/examples/jsm/postprocessing/BokehPass.js';
 import {ShaderPass} from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js';
 import HDRI from '@pmndrs/assets/hdri/apartment.exr.js';
-import {D} from './data.js';
+import {D, VINYL} from './data.js';
 import * as sp from './spotify.js';
 import {cover} from './covers.js';
 
@@ -18,7 +18,7 @@ const R = D.map(([id,t,a,bg,fg,p,z,g,x],i) => ({id,t,a,bg,fg,p,z,g,x,i,k:0,n:P[i
 
 /* ---------- renderer, scene, light ---------- */
 const renderer = new THREE.WebGLRenderer({canvas: $('gl'), antialias: true});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 3));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -58,7 +58,8 @@ scene.add(new THREE.HemisphereLight('#aab4d8', '#3a2a20', .12));
 const spot = new THREE.SpotLight('#ffe2b8', 16000, 420, .5, .85, 1.6); spot.position.set(-30, 230, 150); spot.target.position.set(0, 60, 0); scene.add(spot, spot.target);
 
 /* ---------- procedural textures ---------- */
-function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+const TEX_K = 2;
+function canvas(w, h) { const c = document.createElement('canvas'); c.width = w * TEX_K; c.height = h * TEX_K; c.getContext('2d').scale(TEX_K, TEX_K); return c; }
 function tex(c, rep, srgb = true) {
   const t = new THREE.CanvasTexture(c); t.anisotropy = maxAniso;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -137,7 +138,8 @@ function artOn(x, r, S) {
   if (r.p === 2) for (let i = 0; i < 6; i++) x.fillRect(S * (.09 + i * .18), 0, S * .09, S);
   if (r.p === 3) { x.beginPath(); x.moveTo(S * .56, 0); x.lineTo(S, 0); x.lineTo(S, S); x.lineTo(S * .06, S); x.closePath(); x.fill(); }
 }
-function paper(x, S) {
+function paper(x, S, old) {
+  if (!old) { const g = x.createRadialGradient(S / 2, S / 2, S * .4, S / 2, S / 2, S * .8); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.08)'); x.fillStyle = g; x.fillRect(0, 0, S, S); return; }
   for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${rnd() < .5 ? '255,255,255' : '0,0,0'},${rnd() * .05})`; x.fillRect(rnd() * S, rnd() * S, 2, 2); }
   const g = x.createRadialGradient(S / 2, S / 2, S * .35, S / 2, S / 2, S * .78);
   g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.22)'); x.fillStyle = g; x.fillRect(0, 0, S, S);
@@ -162,14 +164,14 @@ function frontCanvas(r) {
     x.fillText(r.a, 40, y + 8);
     if (r.x) { x.font = 'italic 600 26px Georgia,serif'; x.textAlign = 'right'; x.fillText(r.x, S - 30, S - 50); x.textAlign = 'left'; }
   }
-  paper(x, S); return c;
+  paper(x, S, r.g === 0); return c;
 }
 function backCanvas(r) {
   const S = 512, c = canvas(S, S), x = c.getContext('2d');
   x.fillStyle = r.bg; x.fillRect(0, 0, S, S); x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(0, 0, S, S);
   x.fillStyle = r.fg; x.font = '700 30px Georgia,serif'; x.textBaseline = 'top'; x.fillText(r.t, 36, 36, S - 72);
   x.globalAlpha = .45; for (let i = 0; i < 10; i++) x.fillRect(36, 110 + i * 28, 150 + ((i * 53) % 220), 8);
-  x.globalAlpha = 1; paper(x, S); return c;
+  x.globalAlpha = 1; paper(x, S, r.g === 0); return c;
 }
 const FACES = ['600 {s}px Futura,"Trebuchet MS",sans-serif', 'italic 500 {s}px Didot,"Bodoni 72",Georgia,serif', '700 {s}px "Helvetica Neue",Arial,sans-serif', '500 {s}px "American Typewriter","Courier New",monospace', '600 {s}px "Gill Sans","Gill Sans MT",sans-serif', '700 {s}px Optima,Candara,sans-serif', '500 {s}px Georgia,serif', '800 {s}px Avenir,"Segoe UI",sans-serif'];
 function spineCanvas(r) {
@@ -193,23 +195,24 @@ function spineCanvas(r) {
   x.font = `500 ${Math.max(9, sz * .7 | 0)}px "Helvetica Neue",Arial,sans-serif`; x.textAlign = 'right'; x.globalAlpha = .7;
   x.fillText(['ST-', 'SR ', 'LP ', 'MCA-', 'CL '][r.i % 5] + (1000 + r.i * 377 % 9000), H / 2 - 24, 0);
   x.restore(); x.globalAlpha = 1;
-  // wear: rubbed edges and fading toward the top
-  for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(${kind >= 4 && kind < 7 ? '255,255,255' : '0,0,0'},${.04 + rnd() * .08})`; x.fillRect(rnd() < .5 ? 0 : W - 2, rnd() * H, 2, 4 + rnd() * 30); }
-  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(255,250,235,.12)'); g.addColorStop(.3, 'rgba(255,250,235,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // wear: rubbed edges and fading toward the top, only on the older albums
+  if (r.g === 0) for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(${kind >= 4 && kind < 7 ? '255,255,255' : '0,0,0'},${.04 + rnd() * .08})`; x.fillRect(rnd() < .5 ? 0 : W - 2, rnd() * H, 2, 4 + rnd() * 30); }
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, `rgba(255,250,235,${r.g === 0 ? .12 : 0})`); g.addColorStop(.3, 'rgba(255,250,235,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H);
   const sh = x.createLinearGradient(0, 0, W, 0); sh.addColorStop(0, 'rgba(255,255,255,.12)'); sh.addColorStop(.3, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(0,0,0,.25)'); x.fillStyle = sh; x.fillRect(0, 0, W, H);
   return c;
 }
 function discCanvas(r, side) {
   const S = 1024, c = canvas(S, S), x = c.getContext('2d'), C = S / 2;
-  x.fillStyle = '#060607'; x.fillRect(0, 0, S, S);
+  const vc = VINYL[r.id] || '#060607', old = r.g === 0;
+  x.fillStyle = vc; x.fillRect(0, 0, S, S); x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(0, 0, S, S);
   for (let rad = S * .2; rad < S * .485; rad += 1.6) { x.strokeStyle = `rgba(255,255,255,${.02 + rnd() * .055})`; x.lineWidth = 1; x.beginPath(); x.arc(C, C, rad, 0, 7); x.stroke(); }
   let rad = S * .215; const gaps = 4 + ((r.i + side) % 3);
   for (let i = 0; i < gaps; i++) { rad += (S * .25) / gaps * (.7 + rnd() * .6); if (rad > S * .47) break; x.strokeStyle = 'rgba(0,0,0,.85)'; x.lineWidth = 4; x.beginPath(); x.arc(C, C, rad, 0, 7); x.stroke(); x.strokeStyle = 'rgba(255,255,255,.07)'; x.lineWidth = 1; x.beginPath(); x.arc(C, C, rad + 3, 0, 7); x.stroke(); }
-  x.fillStyle = '#050506'; x.beginPath(); x.arc(C, C, S * .2, 0, 7); x.fill();
+  x.fillStyle = vc; x.beginPath(); x.arc(C, C, S * .2, 0, 7); x.fill();
   x.strokeStyle = 'rgba(255,255,255,.06)'; x.lineWidth = 1; x.beginPath(); x.arc(C, C, S * .185, 0, 7); x.stroke();
-  x.fillStyle = '#050506'; x.beginPath(); x.arc(C, C, S * .5, 0, 7); x.arc(C, C, S * .487, 0, 7, true); x.fill('evenodd');
-  for (let i = 0; i < 260; i++) { const a = rnd() * 7, rr = S * (.19 + rnd() * .3); x.fillStyle = `rgba(255,255,255,${.25 + rnd() * .5})`; x.fillRect(C + Math.cos(a) * rr, C + Math.sin(a) * rr, 1 + rnd() * 1.6, 1 + rnd() * 1.6); }
-  for (let i = 0; i < 8; i++) { const a = rnd() * 7, rr = S * (.22 + rnd() * .25); x.strokeStyle = `rgba(255,255,255,${.06 + rnd() * .08})`; x.lineWidth = 1; x.beginPath(); x.arc(C, C, rr, a, a + .2 + rnd() * .5); x.stroke(); }
+  x.fillStyle = vc; x.beginPath(); x.arc(C, C, S * .5, 0, 7); x.arc(C, C, S * .487, 0, 7, true); x.fill('evenodd');
+  for (let i = 0; i < (old ? 260 : 25); i++) { const a = rnd() * 7, rr = S * (.19 + rnd() * .3); x.fillStyle = `rgba(255,255,255,${.25 + rnd() * .5})`; x.fillRect(C + Math.cos(a) * rr, C + Math.sin(a) * rr, 1 + rnd() * 1.6, 1 + rnd() * 1.6); }
+  for (let i = 0; i < (old ? 8 : 0); i++) { const a = rnd() * 7, rr = S * (.22 + rnd() * .25); x.strokeStyle = `rgba(255,255,255,${.06 + rnd() * .08})`; x.lineWidth = 1; x.beginPath(); x.arc(C, C, rr, a, a + .2 + rnd() * .5); x.stroke(); }
   const LR = S * .165;
   x.fillStyle = r.bg; x.beginPath(); x.arc(C, C, LR, 0, 7); x.fill();
   x.strokeStyle = r.fg + '66'; x.lineWidth = 2; x.beginPath(); x.arc(C, C, LR * .94, 0, 7); x.stroke();
@@ -305,21 +308,22 @@ const spindle = new THREE.Mesh(new THREE.CapsuleGeometry(.3, 1.1, 6, 20), chrome
 // feet: rubber with a chrome collar
 for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ttm(new THREE.CylinderGeometry(2.2, 2.5, 1.3, 40), rubber, x * 19.5, .1, z * 14.5); ttm(new THREE.TorusGeometry(2.25, .14, 10, 40), chrome, x * 19.5, .78, z * 14.5).rotation.x = Math.PI / 2; }
 // printed markings
-function lblCanvas(text) { const c = canvas(256, 64), g = c.getContext('2d'); g.fillStyle = '#d6d9de'; g.font = '700 40px "Helvetica Neue",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 32); return c; }
-function label(text, x, z, w = 4) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshBasicMaterial({map: tex(lblCanvas(text)), transparent: true, depthWrite: false, opacity: .85})); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.07, z); TT.add(m); return m; }
+function lblCanvas(text) { const c = canvas(256, 64), g = c.getContext('2d'); g.fillStyle = '#eef0f3'; g.font = '600 36px "Helvetica Neue",Helvetica,Arial,sans-serif'; try { g.letterSpacing = '4px'; } catch (e) {} g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(text, 128, 44); return c; }
+const LBL_Z = 16.45;                                 // every marking printed on one baseline, at one size, just in front of its key
+function label(text, x) { const m = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), (t => new THREE.MeshStandardMaterial({map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: .45, transparent: true, depthWrite: false, roughness: .5, metalness: .2, polygonOffset: true, polygonOffsetFactor: -2}))(tex(lblCanvas(text)))); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.06, LBL_Z); TT.add(m); return m; }
 function hitBox(w, h, d, x, y, z, kind) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({transparent: true, opacity: 0, depthWrite: false})); m.position.set(x, y, z); m.userData.kind = kind; TT.add(m); return m; }
 // start/stop: a wide key sunk in a recess, with real travel
 ttm(new RoundedBoxGeometry(4.6, .3, 2.9, 3, .14), new THREE.MeshStandardMaterial({color: '#050506', roughness: .6}), -18.6, 6.97, 14.4);
 const btn = ttm(new RoundedBoxGeometry(4.1, .7, 2.4, 4, .3), aluFlat, -18.6, 7.25, 14.4);
 const BTN_Y = 7.25;
-label('START', -18.6, 16.85, 5.2);
+label('START', -18.6);
 // speed: two keys, the selected one sits lower with its lamp lit
 const spd = {};
 for (const [k, x] of [['33', 11.6], ['45', 15.2]]) {
   ttm(new RoundedBoxGeometry(2.9, .3, 2.3, 3, .12), new THREE.MeshStandardMaterial({color: '#050506', roughness: .6}), x, 6.97, 14.6);
   const key = ttm(new RoundedBoxGeometry(2.4, .6, 1.8, 4, .24), aluFlat, x, 7.2, 14.6);
   const lamp = new THREE.Mesh(new THREE.CircleGeometry(.22, 20), new THREE.MeshStandardMaterial({color: '#3a1a10', emissive: '#ff7a3a', emissiveIntensity: 0})); lamp.rotation.x = -Math.PI / 2; lamp.position.set(x, 7.06, 12.9); TT.add(lamp);
-  label(k, x, 16.75, 3.4); spd[k] = {key, lamp};
+  label(k === '33' ? '33⅓' : k, x); spd[k] = {key, lamp};
 }
 const hits = [hitBox(5, 3, 3.6, -18.6, 7.8, 14.6, 'start'), hitBox(3.4, 3, 3.6, 11.6, 7.8, 14.8, 'speed33'), hitBox(3.4, 3, 3.6, 15.2, 7.8, 14.8, 'speed45')];
 const led2 = new THREE.Mesh(new THREE.SphereGeometry(.26, 14, 14), new THREE.MeshStandardMaterial({color: '#401810', emissive: '#ff6a3a', emissiveIntensity: 2})); led2.position.set(-15.4, 7.1, 14.4); TT.add(led2);
@@ -384,7 +388,7 @@ R.forEach(r => {
   const g = new THREE.Mesh(new RoundedBoxGeometry(r.th, r.size, r.size, 2, Math.min(.18, r.th * .12)), sleeveMats(r));
   g.castShadow = g.receiveShadow = true; r.mesh = g; g.userData.rec = r;
   r.home = new THREE.Vector3(-W_IN / 2 + PITCH / 2 + .4 + r.col * PITCH, ROWB[r.row] + r.size / 2, 0);
-  r.home.z = 15.4 - r.size / 2 + (rnd() - .5) * .35; r.lean = 0;  /* spines flush with the front edge */ r.dLean = (rnd() - .5) * .045; r.twist = (rnd() - .5) * .03;
+  r.home.z = 15.4 - r.size / 2 + (rnd() - .5) * .35; r.lean = 0;  /* spines flush with the front edge */ r.dLean = (rnd() - .5) * .03; r.twist = 0;
   g.position.copy(r.home); g.rotation.z = r.lean; scene.add(g);
 });
 function refreshCover(r) {
@@ -397,18 +401,22 @@ const LEAN = .2;
 const artistKey = a => a.replace(/^The /, '');
 const SHELF = [...R].sort((a, b) => b.size - a.size || artistKey(a.a).localeCompare(artistKey(b.a)) || a.t.localeCompare(b.t));
 function restack(ms = 0, moving = null) {
-  const y0 = ROWB[0], c = Math.cos(LEAN), sn = Math.sin(LEAN), wl = -W_IN / 2 + .05;
-  let s = null, prevT = 0; const jobs = [];
+  const y0 = ROWB[0], wl = -W_IN / 2 + .05, GAP = .04, jobs = [];
+  let prev = null;                                   // corners of the record before, in the x,y plane
   for (const r of SHELF) {
     if (r.out) continue;
-    if (s === null) s = (wl + r.size * sn) * c + y0 * sn; else s += prevT + .03;
-    const x = (s - y0 * sn) / c;               // bottom-left corner resting on the shelf
-    const a = LEAN + r.dLean, ca = Math.cos(a), sa = Math.sin(a);
-    const nh = new THREE.Vector3(x + r.th / 2 * ca - r.size / 2 * sa, y0 + r.th / 2 * sa + r.size / 2 * ca, r.home.z);
-    prevT = r.th + Math.max(0, r.dLean) * 3; r.home = nh; r.lean = a;
+    const a = LEAN + r.dLean, u = [Math.cos(a), Math.sin(a)], v = [-Math.sin(a), Math.cos(a)];
+    // bottom-left corner on the shelf: against the wall for the first, else just clear of every corner of the one before
+    let x;
+    if (!prev) x = wl + r.size * Math.sin(a);
+    else { const s0 = Math.max(...prev.map(p => p[0] * u[0] + p[1] * u[1])) + GAP; x = (s0 - y0 * u[1]) / u[0]; }
+    const bl = [x, y0], c = (i, j) => [bl[0] + u[0] * r.th * i + v[0] * r.size * j, bl[1] + u[1] * r.th * i + v[1] * r.size * j];
+    prev = [c(0, 0), c(1, 0), c(0, 1), c(1, 1)];
+    const cc = c(.5, .5), nh = new THREE.Vector3(cc[0], cc[1], r.home.z);
+    r.home = nh; r.lean = a;
     if (r === moving) continue;
     if (ms) { const p0 = r.mesh.position.clone(), z0 = r.mesh.rotation.z; jobs.push(tw(ms + r.i * 12, p => { r.mesh.position.lerpVectors(p0, nh, p); r.mesh.rotation.z = lerp(z0, r.lean, p); }, t => 1 - Math.pow(1 - t, 3))); }
-    else { r.mesh.position.copy(nh); r.mesh.rotation.z = r.lean; r.mesh.rotation.y = r.twist; }
+    else { r.mesh.position.copy(nh); r.mesh.rotation.z = r.lean; r.mesh.rotation.y = 0; }
   }
   return Promise.all(jobs);
 }
@@ -425,7 +433,7 @@ const sheenB = sheen.clone(); sheenB.rotation.x = Math.PI / 2; sheenB.position.y
 function setDisc(r) {
   const mk = side => new THREE.MeshPhysicalMaterial({map: tex(discCanvas(r, side)), roughness: .3, metalness: .1, clearcoat: 1, clearcoatRoughness: .08});
   for (const m of discM.material.slice ? discM.material.slice(1) : []) { m.map.dispose(); m.dispose(); }
-  discM.material = [vinylSide, mk(0), mk(1)];
+  vinylSide.color.set(VINYL[r.id] || '#050506'); discM.material = [vinylSide, mk(0), mk(1)];
   const k = r.z === 1 ? 1 : r.z > .7 ? .83 : .58; discM.scale.set(k, 1, k); sheen.scale.set(k, k, 1); sheenB.scale.set(k, k, 1);
 }
 
@@ -538,19 +546,20 @@ function sync() {
 const pulledScale = r => Math.min(1, .75 / r.th);
 async function slideOut(r) {
   const z0 = r.mesh.position.z;
-  await tw(650, p => { r.mesh.position.z = z0 + 34 * p; r.mesh.rotation.z = r.lean * (1 - p); }, io);
+  await tw(650, p => { r.mesh.position.z = z0 + 34 * p; }, io);
   r.out = true; restack(520);                 // the records to its right settle into the gap
-  const p0 = r.mesh.position.clone(), ps = pulledScale(r);
+  const p0 = r.mesh.position.clone(), ps = pulledScale(r), l0 = r.mesh.rotation.z;
   await Promise.all([tw(1150, p => {
     r.mesh.position.set(lerp(p0.x, sleeveV.x, p), lerp(p0.y, sleeveV.y, p), lerp(p0.z, sleeveV.z, p));
-    r.mesh.rotation.y = -Math.PI / 2 * p; r.mesh.scale.x = lerp(1, ps, p);
+    r.mesh.rotation.z = l0 * (1 - p); r.mesh.rotation.y = -Math.PI / 2 * p; r.mesh.scale.x = lerp(1, ps, p);
   }), setView('sleeve', 1150)]);
 }
 async function slideIn(r) {
   r.out = false; restack(700, r);             // its neighbours make room before it goes back in
   const p0 = r.mesh.position.clone(), s0 = r.mesh.scale.x, ry = r.mesh.rotation.y, h = r.home;
-  await tw(1100, p => { r.mesh.position.set(lerp(p0.x, h.x, p), lerp(p0.y, h.y, p), lerp(p0.z, 34, p)); r.mesh.rotation.y = lerp(ry, r.twist, p); r.mesh.scale.x = lerp(s0, 1, p); });
-  await tw(650, p => { r.mesh.position.z = lerp(34, h.z, p); r.mesh.rotation.z = r.lean * p; });
+  const l0 = r.mesh.rotation.z;
+  await tw(1100, p => { r.mesh.position.set(lerp(p0.x, h.x, p), lerp(p0.y, h.y, p), lerp(p0.z, h.z + 34, p)); r.mesh.rotation.z = lerp(l0, r.lean, p); r.mesh.rotation.y = lerp(ry, 0, p); r.mesh.scale.x = lerp(s0, 1, p); });
+  await tw(650, p => { r.mesh.position.set(h.x, h.y, lerp(h.z + 34, h.z, p)); r.mesh.rotation.z = r.lean; });
 }
 const discPose = (pos, rx) => { discG.position.copy(pos); discG.rotation.x = rx; };
 const bez = (a, b, c, t) => new THREE.Vector3().copy(a).multiplyScalar((1 - t) * (1 - t)).addScaledVector(b, 2 * (1 - t) * t).addScaledVector(c, t * t);
@@ -560,7 +569,9 @@ const outV = () => new THREE.Vector3(OUT_X, sleeveV.y, sleeveV.z);
 const midV = () => new THREE.Vector3(46, 58, 96);
 const TWO = Math.PI * 2;
 // the record sits on the platter, so both share one angle
-function seat() { discM.rotation.y = UPRIGHT + (cur && cur.side ? -ang : ang); }
+let discOff = UPRIGHT;                              // fixed offset between platter angle and the disc on it
+const sgn = () => (cur && cur.side ? -1 : 1);
+function seat() { discM.rotation.y = discOff + sgn() * ang; }
 
 async function pull(r) {
   if (busy) return; busy = true;
@@ -582,7 +593,7 @@ async function takeOut() {
     tw(1900, p => { discPose(bez(a, b, c, p), lerp(Math.PI / 2, rx1, p)); })
   ]);
   await tw(1050, p => { discPose(new THREE.Vector3(c.x, lerp(c.y, DISC_REST_Y, p), c.z), rx1); }, t => io(t));
-  ang = Math.round(ang / TWO) * TWO; seat();
+  discOff = UPRIGHT - sgn() * ang; seat();          // lands with the label upright, platter angle untouched
   discG.position.y = DISC_REST_Y; phase = 'loaded'; busy = false; ui();
 }
 // a real tonearm: the cue lever raises it, it swings across slowly, then the damped cue lowers it
@@ -637,8 +648,9 @@ async function playToggle() {
 // bring the platter to rest with the label upright
 async function settle() {
   motorOn = false; sync();
-  const a0 = ang, tgt = Math.floor(a0 / TWO) * TWO - (spinV > .5 ? TWO * .5 : 0), t = Math.floor(tgt / TWO) * TWO;
-  spinV = 0; await tw(900, p => { ang = lerp(a0, t, p); seat(); }, out);
+  // coast down naturally from its current speed; no realignment
+  const a0 = ang, coast = spinV * .45; spinV = 0;
+  await tw(900, p => { ang = a0 - coast * p; seat(); }, out);
 }
 async function flipSide() {
   if (busy) return; busy = true; const r = cur; phase = 'flip'; cueUp = true; sync(); cueUp = false;
@@ -647,9 +659,9 @@ async function flipSide() {
   const c = discG.position.clone(), rx0 = flatRx(r), up = c.clone().setY(c.y + 16);
   await tw(700, p => discPose(new THREE.Vector3(c.x, lerp(c.y, up.y, p), c.z), rx0), out);
   await tw(1100, p => discPose(new THREE.Vector3(c.x, up.y + Math.sin(p * Math.PI) * 4, c.z + Math.sin(p * Math.PI) * 6), rx0 + Math.PI * p), io);
-  r.side ^= 1; r.ms = sideStart(r);
+  const rotNow = discM.rotation.y; r.side ^= 1; r.ms = sideStart(r); discOff = rotNow - sgn() * ang;
   await tw(950, p => discPose(new THREE.Vector3(c.x, lerp(up.y, c.y, p), c.z), flatRx(r)), t => io(t));
-  ang = Math.round(ang / TWO) * TWO; seat();
+  seat();
   motorOn = true; sync();
   await moveArm(armPlay(r), 0);
   phase = 'ready'; busy = false; sync();
@@ -661,11 +673,10 @@ async function putBack(silent) {
     if (wasReady || armTheta !== ARM_REST) await moveArm(ARM_REST, UP_REST);
     phase = 'loaded'; await settle();
     const c = discG.position.clone(), top = aboveP(), rx0 = flatRx(r);
-    discM.rotation.y = UPRIGHT;
     await tw(800, p => discPose(new THREE.Vector3(c.x, lerp(c.y, top.y, p), c.z), rx0), out);
     openLid(false);
     // the sleeve comes out to meet the disc; the disc waits clear of it, then glides in through the open edge
-    const sl = (async () => { const z0 = r.mesh.position.z; await tw(650, p => { r.mesh.position.z = z0 + 34 * p; r.mesh.rotation.z = r.lean * (1 - p); }); r.out = true; restack(520); const p0 = r.mesh.position.clone(), ps = pulledScale(r); await tw(1250, p => { r.mesh.position.set(lerp(p0.x, sleeveV.x, p), lerp(p0.y, sleeveV.y, p), lerp(p0.z, sleeveV.z, p)); r.mesh.rotation.y = -Math.PI / 2 * p; r.mesh.scale.x = lerp(1, ps, p); }); })();
+    const sl = (async () => { const z0 = r.mesh.position.z; await tw(650, p => { r.mesh.position.z = z0 + 34 * p; }); r.out = true; restack(520); const p0 = r.mesh.position.clone(), ps = pulledScale(r), l0 = r.mesh.rotation.z; await tw(1250, p => { r.mesh.position.set(lerp(p0.x, sleeveV.x, p), lerp(p0.y, sleeveV.y, p), lerp(p0.z, sleeveV.z, p)); r.mesh.rotation.z = l0 * (1 - p); r.mesh.rotation.y = -Math.PI / 2 * p; r.mesh.scale.x = lerp(1, ps, p); }); })();
     await Promise.all([sl, setView('sleeveOut', 1900), tw(1900, p => discPose(bez(top, midV(), outV(), p), lerp(rx0, Math.PI / 2, p)))]);
     await Promise.all([tw(1000, p => { discG.position.x = OUT_X * (1 - p); }), setView('sleeve', 1000)]);
     discG.visible = false;
@@ -744,5 +755,21 @@ function frame(now) {
   composer.render(); requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
-sp.handleRedirect().catch(() => {}).then(() => { sp.warmUp(); loadCovers(); ui(); });
+sp.handleRedirect().catch(e => e.message).then(msg => { sp.warmUp(); loadCovers(); ui(); if (msg) $('hint').textContent = msg; });
 window.__rr = {armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }};
+// test hook: does the disc pass through a sleeve wall, or a moving sleeve through a shelved one?
+{ const inv = new THREE.Matrix4(), q = new THREE.Vector3();
+  const inside = (r, p, sh = .02) => { inv.copy(r.mesh.matrixWorld).invert(); q.copy(p).applyMatrix4(inv); return Math.abs(q.x) < r.th / 2 - sh && Math.abs(q.y) < r.size / 2 - sh && Math.abs(q.z) < r.size / 2 - sh; };
+  window.__rr.clip = () => {
+    const out = [];
+    if (cur && discG.visible) {
+      const n = new THREE.Vector3(0, 1, 0).transformDirection(discM.matrixWorld), sn = new THREE.Vector3(1, 0, 0).transformDirection(cur.mesh.matrixWorld);
+      if (Math.abs(n.dot(sn)) < .995) { const k = discM.scale.x; for (let a = 0; a < 6.28; a += .2) for (const rr of [15.2 * k, 10 * k, 5 * k]) for (const y of [-.15, .15]) { q.set(Math.cos(a) * rr / k, y, Math.sin(a) * rr / k).applyMatrix4(discM.matrixWorld); if (inside(cur, q.clone())) { out.push('disc-in-sleeve'); a = 9; break; } } }
+    }
+    for (const m of R.filter(r => r.mesh.position.distanceTo(r.home) > .5 || r === cur)) for (const o of R) { if (o === m || o.out) continue;
+      const g = m.mesh.geometry; g.computeBoundingBox(); const b = g.boundingBox;
+      for (const x of [b.min.x, 0, b.max.x]) for (const y of [b.min.y, 0, b.max.y]) for (const z of [b.min.z, 0, b.max.z]) { const p = new THREE.Vector3(x * .98, y * .98, z * .98).applyMatrix4(m.mesh.matrixWorld); if (inside(o, p)) { out.push(m.id + '>' + o.id); break; } } }
+    return [...new Set(out)];
+  };
+  window.__rr.restOverlap = () => { const out = []; for (const m of R) for (const o of R) { if (o === m) continue; const g = m.mesh.geometry; g.computeBoundingBox(); const b = g.boundingBox; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, 0, b.max.y]) for (const z of [b.min.z, 0, b.max.z]) { const p = new THREE.Vector3(x * .98, y * .98, z * .98).applyMatrix4(m.mesh.matrixWorld); if (inside(o, p, 0)) out.push(m.id + '>' + o.id); } } return [...new Set(out)]; };
+}
