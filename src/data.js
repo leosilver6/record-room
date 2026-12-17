@@ -28,7 +28,10 @@ export const D=[
  ['su1','Steven Universe, Vol. 1','Original Soundtrack','#7b5aa6','#ffe8f2',3,.83,2,'10 inch'],
  ['spb','Spiral Bound','Rebecca Sugar','#e9e4f2','#3c3260',2,.83,2,'10 inch']];
 // disc colour where the standard pressing is known to be coloured; everything else is black
-export const VINYL={bew:'#d9661f',sum:'#ec8fb6',spb:'#efa4c0',atl:'#4f93c9'};
+export const VINYL={bew:'#d9661f',sum:'#ec8fb6',spb:'#c9b6e6',atl:'#4f93c9',fol:'#b9b8b2',mot:'#9cc3e4',a30:'#efe8da',unj:'#c2272d',ibd:'#f0cf63',bft:'#5d9bc9',wwf:'#5f7f45',phb:'#f3b3c6',imm:'#b3202c',lll:'#2b3f8e',su1:'#f2a7c8',abg:'#cfa83a'};
+// how each coloured pressing looks: marble (swirled), splatter (flecks of a second colour), clear (see-through tint), solid (opaque colour)
+export const VSTYLE={bew:'marble',sum:'solid',spb:'clear',atl:'marble',fol:'marble',mot:'clear',a30:'solid',unj:'solid',ibd:'clear',bft:'clear',wwf:'marble',phb:'splatter',imm:'clear',lll:'splatter',su1:'splatter',abg:'solid'};
+export const VINYL2={atl:'#f1efe6',fol:'#f4f3ee',wwf:'#d9cfa8',phb:'#ffffff',lll:'#f2c94c',su1:'#7fd3e8',bew:'#5a2608'};
 
 // Spotify album ids that were checked by hand. Records without one are found by search the first time.
 export const SPOTIFY_IDS = {
