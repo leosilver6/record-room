@@ -39,11 +39,14 @@ const camera = new THREE.PerspectiveCamera(40, 1, 1, 900);
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: 4}));
 composer.addPass(new RenderPass(scene, camera));
 const bokeh = new BokehPass(scene, camera, {focus: 150, aperture: .00009, maxblur: .006}); composer.addPass(bokeh);
-const film = new ShaderPass({uniforms: {tDiffuse: {value: null}, t: {value: 0}, v: {value: .34}, g: {value: .016}},
+const film = new ShaderPass({uniforms: {tDiffuse: {value: null}, t: {value: 0}, v: {value: .34}, g: {value: .016}, px: {value: new THREE.Vector2(1 / 1000, 1 / 1000)}},
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float t, v, g; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float t, v, g; uniform vec2 px; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + t) * 43758.5453); }
-    void main(){ vec4 c = texture2D(tDiffuse, vUv); vec2 d = vUv - .5; float vig = 1. - v * smoothstep(.25, .85, length(d * vec2(1., .85)));
+    void main(){ vec4 c = texture2D(tDiffuse, vUv);
+      vec3 nb = texture2D(tDiffuse, vUv + vec2(px.x, 0.)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.)).rgb + texture2D(tDiffuse, vUv + vec2(0., px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0., px.y)).rgb;
+      c.rgb = max(c.rgb + (c.rgb - nb * .25) * .45, 0.);   // gentle unsharp mask: spines and print keep their edges at a distance
+      vec2 d = vUv - .5; float vig = 1. - v * smoothstep(.25, .85, length(d * vec2(1., .85)));
       c.rgb *= vig; c.rgb += (h(vUv * 917.) - .5) * g * (0.6 + 0.4 * (1. - dot(c.rgb, vec3(.33)))); gl_FragColor = c; }`});
 composer.addPass(film); composer.addPass(new OutputPass());
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -249,12 +252,19 @@ const caseG = new THREE.Group(); scene.add(caseG);
 function box(w, h, d, mat, x, y, z, rad = .7) {
   const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 5, rad), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; caseG.add(m); return m;
 }
-box(W_IN + 6, 2.4, 36, walnut, 0, ROWB[0] - 1.2, 0);
-box(W_IN + 6, 2.4, 36, walnut, 0, ROWB[0] + 36.2, 0);
-box(2.6, 39.8, 36, walnutV, -W_IN / 2 - 1.3, ROWB[0] + 17.5, 0);
-box(2.6, 39.8, 36, walnutV, W_IN / 2 + 1.3, ROWB[0] + 17.5, 0);
+const PT = 1.8;                                   // panel thickness, like 18 mm veneered ply
+box(W_IN + PT * 2, PT, 36, walnut, 0, ROWB[0] - PT / 2, 0, .18);
+box(W_IN + PT * 2, PT, 36, walnut, 0, ROWB[0] + 36 + PT / 2, 0, .18);
+box(PT, 36 + PT * 2, 36, walnutV, -W_IN / 2 - PT / 2, ROWB[0] + 18, 0, .18);
+box(PT, 36 + PT * 2, 36, walnutV, W_IN / 2 + PT / 2, ROWB[0] + 18, 0, .18);
+// lighter solid-wood edge banding on the front faces
+{ const band = new THREE.MeshPhysicalMaterial({map: woodTex('#5f3b23', 'rgba(22,9,3,', [1, 1], true), roughness: .5, clearcoat: .3, clearcoatRoughness: .45, envMap: scene.environment, envMapIntensity: .3});
+  for (const [w, h, x, y] of [[W_IN + PT * 2, PT, 0, ROWB[0] - PT / 2], [W_IN + PT * 2, PT, 0, ROWB[0] + 36 + PT / 2], [PT, 36 + PT * 2, -W_IN / 2 - PT / 2, ROWB[0] + 18], [PT, 36 + PT * 2, W_IN / 2 + PT / 2, ROWB[0] + 18]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w - .25, h - .25), band); m.position.set(x, y, 18.02); caseG.add(m); } }
+// hidden wall cleat: a dark gap line under the box where it meets the wall
+{ const cl = new THREE.Mesh(new THREE.BoxGeometry(W_IN, 1.2, 1.5), new THREE.MeshStandardMaterial({color: '#140d08', roughness: .9})); cl.position.set(0, ROWB[0] + 30, -18.6); caseG.add(cl); }
 for (const m of [walnut, walnutV]) { m.envMap = scene.environment; m.envMapIntensity = .3; }
-const backP = new THREE.Mesh(new THREE.PlaneGeometry(W_IN + 2, 38), new THREE.MeshStandardMaterial({color: '#1c120b', roughness: .9, envMap: scene.environment, envMapIntensity: .25}));
+const backP = new THREE.Mesh(new THREE.PlaneGeometry(W_IN + 2, 38), new THREE.MeshStandardMaterial({map: woodTex('#3a2414', 'rgba(14,6,2,', [1, 1], false), color: '#9a8a80', roughness: .8, envMap: scene.environment, envMapIntensity: .2}));
 backP.position.set(0, ROWB[0] + 17.5, -17.4); backP.receiveShadow = true; caseG.add(backP);
 
 const table = new THREE.Group(); scene.add(table);
@@ -288,7 +298,8 @@ function smudgeTex() {
   for (let i = 0; i < 300; i++) { x.fillStyle = `rgba(255,255,255,${rnd() * .35})`; x.fillRect(rnd() * S, rnd() * S, 1.5, 1.5); }
   return tex(c, null, false);
 }
-const satinBlack = new THREE.MeshPhysicalMaterial({color: '#141416', metalness: .55, roughness: .42, roughnessMap: brushTex([2, 2]), anisotropy: .7, clearcoat: .5, clearcoatRoughness: .25});
+const satinBlack = new THREE.MeshPhysicalMaterial({color: '#0d0d0f', metalness: .2, roughness: .5, roughnessMap: brushTex([2, 2]), anisotropy: .5, clearcoat: .22, clearcoatRoughness: .35, envMapIntensity: .35});
+satinBlack.envMap = scene.environment;
 const plateMat = satinBlack;
 const alu = new THREE.MeshPhysicalMaterial({color: '#cfd2d8', metalness: 1, roughness: .3, roughnessMap: brushTex([1, 1], true), anisotropy: .8});
 const aluFlat = new THREE.MeshPhysicalMaterial({color: '#d4d6db', metalness: 1, roughness: .28, roughnessMap: brushTex([1, 1]), anisotropy: .8});
@@ -298,6 +309,7 @@ const veneer = new THREE.MeshPhysicalMaterial({map: woodTex('#4a2c18', 'rgba(20,
 
 const plinth = new THREE.Mesh(new RoundedBoxGeometry(46, 6.2, 36, 6, 1.4), veneer); plinth.position.y = 3.5; plinth.castShadow = plinth.receiveShadow = true; TT.add(plinth);
 const plate = new THREE.Mesh(new RoundedBoxGeometry(44.6, .6, 34.6, 4, .28), satinBlack); plate.position.y = 6.75; plate.castShadow = plate.receiveShadow = true; TT.add(plate);
+{ const trim = new THREE.Mesh(new RoundedBoxGeometry(45, .22, 35, 3, .1), chrome); trim.position.y = 6.5; TT.add(trim); }   // thin polished trim where the plate meets the plinth
 const PC = new THREE.Vector3(-5, 7, 2);      // platter centre in TT space
 // platter: polished rim with strobe dots, lathe-turned profile
 const platterGeo = new THREE.LatheGeometry([[0, 0], [15.2, 0], [15.75, .2], [15.75, 1.4], [15.6, 1.6], [0, 1.6]].map(([r, y]) => new THREE.Vector2(r, y)), 160);
@@ -325,7 +337,7 @@ for (const [k, x] of [['33', 11.6], ['45', 15.2]]) {
   const lamp = new THREE.Mesh(new THREE.CircleGeometry(.22, 20), new THREE.MeshStandardMaterial({color: '#3a1a10', emissive: '#ff7a3a', emissiveIntensity: 0})); lamp.rotation.x = -Math.PI / 2; lamp.position.set(x, 7.06, 12.9); TT.add(lamp);
   label(k === '33' ? '33⅓' : k, x); spd[k] = {key, lamp};
 }
-const hits = [hitBox(5, 3, 3.6, -18.6, 7.8, 14.6, 'start'), hitBox(3.4, 3, 3.6, 11.6, 7.8, 14.8, 'speed33'), hitBox(3.4, 3, 3.6, 15.2, 7.8, 14.8, 'speed45')];
+const hits = [hitBox(5, 3, 3.6, -18.6, 7.8, 14.6, 'start')];   // speed is set by the record itself, so its keys are indicators only
 const led2 = new THREE.Mesh(new THREE.SphereGeometry(.26, 14, 14), new THREE.MeshStandardMaterial({color: '#401810', emissive: '#ff6a3a', emissiveIntensity: 2})); led2.position.set(-15.4, 7.1, 14.4); TT.add(led2);
 // 45 adapter in its well
 ttm(new THREE.CylinderGeometry(1.9, 1.9, .9, 48), alu, -19.4, 7.45, -14.2);
@@ -363,12 +375,26 @@ armHit.userData.kind = 'arm';
 
 // hinged acrylic dust cover with smudges
 const lid = new THREE.Group(); lid.position.set(0, 7.1, -17.6); TT.add(lid);
-const acrylic = new THREE.MeshPhysicalMaterial({color: '#ffffff', metalness: 0, roughness: .06, roughnessMap: smudgeTex(), transparent: true, opacity: .05, clearcoat: .4, clearcoatRoughness: .04, envMap: scene.environment, envMapIntensity: .45, depthWrite: false, side: THREE.DoubleSide});
+// real clear acrylic: transmissive (refracts what is behind it) rather than a tinted see-through overlay
+const acrylic = new THREE.MeshPhysicalMaterial({color: '#ffffff', metalness: 0, roughness: .035, transmission: 1, thickness: .35, ior: 1.49, attenuationColor: '#e6f2ee', attenuationDistance: 40, specularIntensity: 1, envMap: scene.environment, envMapIntensity: .5, side: THREE.FrontSide});
 const LW = 45.6, LD = 35.4, LH = 9;
 for (const [w, h, d, x, y, z] of [[LW, .35, LD, 0, LH, LD / 2], [LW, LH, .35, 0, LH / 2, LD], [LW, LH, .35, 0, LH / 2, 0], [.35, LH, LD, -LW / 2, LH / 2, LD / 2], [.35, LH, LD, LW / 2, LH / 2, LD / 2]]) {
   const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, .15), acrylic); m.position.set(x, y, z); m.renderOrder = 5; lid.add(m);
 }
 for (const x of [-14, 14]) ttm(new RoundedBoxGeometry(3, 1.6, 1.4, 3, .3), chrome, x, 7.8, -17.9);
+// polished acrylic edges catch light and read slightly green, as cut acrylic does
+{ const edgeMat = new THREE.MeshPhysicalMaterial({color: '#ffffff', roughness: .05, transmission: 1, thickness: 3, ior: 1.49, attenuationColor: '#b9dccf', attenuationDistance: 6, specularIntensity: 1, envMap: scene.environment, envMapIntensity: .6});
+  const T = .36, X = LW / 2, edges = [];
+  for (const y of [0, LH]) for (const z of [0, LD]) edges.push([LW, T, T, 0, y, z]);          // along x
+  for (const x of [-X, X]) for (const z of [0, LD]) edges.push([T, LH, T, x, LH / 2, z]);     // vertical corners
+  for (const x of [-X, X]) for (const y of [0, LH]) edges.push([T, T, LD, x, y, LD / 2]);     // along z
+  for (const [w, h, d, x, y, z] of edges) { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, .12), edgeMat); m.position.set(x, y, z); m.renderOrder = 6; lid.add(m); }
+  // hinge brackets bonded to the inside of the back wall, and soft bumpers under the front corners
+  const hingeMat = new THREE.MeshStandardMaterial({color: '#151517', roughness: .45, metalness: .2});
+  for (const x of [-14, 14]) { const hb = new THREE.Mesh(new RoundedBoxGeometry(3.4, 3.2, .5, 3, .18), hingeMat); hb.position.set(x, 2, .45); lid.add(hb);
+    const sc = new THREE.Mesh(new THREE.CylinderGeometry(.22, .22, .2, 16), chrome); sc.rotation.x = Math.PI / 2; for (const sx of [-.9, .9]) { const c = sc.clone(); c.position.set(x + sx, 2.4, .78); lid.add(c); } }
+  for (const x of [-X + 1.2, X - 1.2]) { const bp = new THREE.Mesh(new THREE.CylinderGeometry(.45, .45, .25, 16), rubber); bp.position.set(x, .12, LD - .6); lid.add(bp); }
+}
 const LID_OPEN = -1.32;
 lid.rotation.x = 0;
 
@@ -441,23 +467,17 @@ function setDisc(r) {
 /* ---------- camera ---------- */
 const TH = Math.tan(THREE.MathUtils.degToRad(20));
 function fitDist(w, h) { const a = camera.aspect; return Math.max(w / (2 * TH * a), h / (2 * TH)); }
+const SHELF_FOCUS = new THREE.Vector3(0, 76, 15);   // front of the record spines
 const VIEWS = {
   shelf: () => ({lx: 0, ly: 47, lz: 0, d: fitDist(56, 112), e: 5}),
   sleeve: () => ({lx: 0, ly: 74, lz: 78, d: fitDist(38, 42), e: 0}),
   sleeveOut: () => ({lx: 19, ly: 74, lz: 78, d: fitDist(76, 44), e: 0}),
   close: () => ({lx: -2, ly: 24, lz: TZ + 1, d: fitDist(51, 44), e: 47}),
-  shelfL: () => halfView(0),
-  shelfR: () => halfView(1)
+  shelfZ: () => ({lx: 0, ly: ROWB[0] + 18, lz: 15, d: fitDist(W_IN + 7, 44), e: 3})
 };
-// a close shot of one half of the stack, so every spine in it is readable on a phone
-function halfView(h) {
-  const n = SHELF.length, recs = SHELF.slice(h ? n / 2 : 0, h ? n : n / 2), xs = recs.map(r => r.home.x);
-  const x0 = Math.min(...xs) - 4, x1 = Math.max(...xs) + 4;
-  return {lx: (x0 + x1) / 2, ly: ROWB[0] + 22, lz: 15, d: fitDist(Math.max(22, x1 - x0), 46), e: 3};
-}
 let viewName = 'shelf', cs = VIEWS.shelf(), yaw = 0, pitch = 0, tYaw = 0, tPitch = 0, zf = 1, tZf = 1;
 function resize() {
-  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); camera.aspect = w / h; camera.updateProjectionMatrix();
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); film.uniforms.px.value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio())); camera.aspect = w / h; camera.updateProjectionMatrix();
   if (!camTween) cs = VIEWS[viewName]();
 }
 addEventListener('resize', resize);
@@ -519,11 +539,26 @@ async function poll(r) {
   const s = await sp.state(r.al);
   if (!s || s.ms === null || cur !== r || busy || phase !== 'ready' || cueUp) return;
   if (performance.now() - lastCmd < 4000) { if (playing) r.ms = s.ms; return; }   // our own command may not have landed yet
-  r.ms = s.ms;
+  r.ms = s.ms; ui();
   if (r.ms < sideStart(r) || r.ms >= sideEnd(r)) { flipSide(true); return; }   // skipped onto the other side
   if (playing && s.paused) { external = true; motorOn = false; sync(); }
   else if (!playing && !s.paused) { external = true; motorOn = true; sync(); }
 }
+
+function songNow(r) {
+  if (!r || !r.al || !r.al.tracks) return '';
+  let acc = 0; for (const t of r.al.tracks) { if (r.ms < acc + t.ms) return t.name || ''; acc += t.ms; }
+  return '';
+}
+// keep the screen awake while a record plays, so a phone or iPad on a stand stays on
+let wake = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wake && navigator.wakeLock && document.visibilityState === 'visible') { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+    if (!on && wake) { await wake.release(); wake = null; }
+  } catch (e) { wake = null; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && playing) keepAwake(true); });
 
 /* ---------- state machine ---------- */
 let cur = null, phase = 'shelf', busy = false, spinV = 0, motorOn = false, cueUp = false, rpm = 33.33, ang = 0;
@@ -548,7 +583,7 @@ function ui() {
   const h = {shelf: zoomHalf === null ? 'Tap a side of the shelf to look closer.' : lifted ? 'Tap it again to pull it out.' : 'Tap a spine to lift it. Tap outside the shelf to step back.', sleeve: 'Tap the sleeve to take the disc out, or tap outside it to put it back.', loaded: 'Tap the tone arm to play, or tap the record to put it away.',
     ready: note ? note : playing ? `Now spinning ${cur && cur.t}, ${sideName(cur)}.` : cueUp ? 'Needle lifted with the cue lever. Tap the lever to lower it.' : 'Stopped. Press START, or lift the arm to put the record away.',
     flip: 'Side finished. Turning the record over.'};
-  $('hint').textContent = note;                   // no instructions on screen; only a Spotify problem is shown
+  $('hint').textContent = note || (playing && phase === 'ready' ? songNow(cur) : '');   // no instructions; only the song playing or a Spotify problem
   $('sp').hidden = !(sp.hasClientId() && !sp.signedIn());
 
 }
@@ -556,6 +591,7 @@ function ui() {
 function sync() {
   const want = phase === 'ready' && motorOn && !cueUp && armUp < .2;
   if (want && !playing) { playing = true; startMusic(cur); }
+  keepAwake(want);
   if (!want && playing) stopMusic(cur);
   if (!want) note = '';
   led2.material.emissiveIntensity = motorOn ? 3 : .3;
@@ -594,7 +630,7 @@ function seat() { discM.rotation.y = discOff + sgn() * ang; }
 async function pull(r) {
   if (busy) return; busy = true;
   if (cur) await putBack(true);
-  cur = r; setDisc(r); prefetch(r); ui(); await slideOut(r);
+  cur = r; setDisc(r); prefetch(r); rpm = r.z === 1 ? 33.33 : 45; showSpeed(); ui(); await slideOut(r);   // 12 inch at 33, 10 inch and 7 inch at 45
   discG.visible = true; discM.rotation.y = UPRIGHT; discPose(sleeveV.clone(), Math.PI / 2);
   phase = 'sleeve'; busy = false; ui();
 }
@@ -725,15 +761,16 @@ cvs.addEventListener('pointermove', e => {
   if (pts.size === 2) return;
   if (!down) { cvs.style.cursor = pick(e) ? 'pointer' : 'default'; nameAt(e); return; }
   const dx = e.clientX - down.x, dy = e.clientY - down.y; if (Math.hypot(dx, dy) > 6) down.moved = true;
+  if (down.moved && phase === 'shelf' && zoomHalf !== null && !busy) { const o = pick(e), rr = o && o.userData.rec; if (rr && rr !== lifted) liftRec(rr); }
 });
 let zoomHalf = null, lifted = null;
 function showCap(r) { const c = $('cap'); if (!c) return; if (r) { c.firstChild.textContent = r.t; c.lastChild.textContent = r.a; c.classList.add('on'); } else c.classList.remove('on'); }
-// slide it up along its own lean, parallel to its neighbours, so it never cuts into them
-function liftTo(r, up) { const p0 = r.mesh.position.clone(), k = up ? 7 : 0, x1 = r.home.x - Math.sin(r.lean) * k, y1 = r.home.y + Math.cos(r.lean) * k, z1 = r.home.z + (up ? 2 : 0);
+// slide it straight forward out of the stack, parallel to its neighbours and the side walls, so it never cuts into anything
+function liftTo(r, up) { const p0 = r.mesh.position.clone(), x1 = r.home.x, y1 = r.home.y, z1 = r.home.z + (up ? 9 : 0);
   return tw(up ? 380 : 300, p => { r.mesh.position.set(lerp(p0.x, x1, p), lerp(p0.y, y1, p), lerp(p0.z, z1, p)); }, out); }
 function liftRec(r) { if (lifted && lifted !== r) liftTo(lifted, false); lifted = r; liftTo(r, true); showCap(r); ui(); }
 function lower() { if (lifted) liftTo(lifted, false); lifted = null; showCap(null); }
-async function zoomTo(h) { if (busy) return; busy = true; zoomHalf = h; ui(); await setView(h ? 'shelfR' : 'shelfL', 1100); busy = false; ui(); }
+async function zoomTo() { if (busy) return; busy = true; zoomHalf = 0; ui(); await setView('shelfZ', 1100); busy = false; ui(); }
 async function zoomOut() { if (busy) return; busy = true; lower(); zoomHalf = null; ui(); await setView('shelf', 1000); busy = false; ui(); }
 const halfOf = r => SHELF.indexOf(r) < SHELF.length / 2 ? 0 : 1;
 // which half of the shelf a tap landed on, even between records
@@ -745,8 +782,8 @@ function shelfHalfAt(e) {
 }
 async function shelfTap(e, o) {
   const r = o && o.userData.rec;
-  if (zoomHalf === null) { const h = r ? halfOf(r) : shelfHalfAt(e); if (h !== null) zoomTo(h); return; }
-  if (!r) return zoomOut();
+  if (zoomHalf === null) { if (r || shelfHalfAt(e) !== null) zoomTo(); return; }
+  if (!r) { if (lifted) { lower(); ui(); return; } return zoomOut(); }
   if (r !== lifted) return liftRec(r);
   lifted = null; showCap(null); zoomHalf = null; pull(r);
 }
@@ -793,9 +830,10 @@ function frame(now) {
   if (cur && phase === 'ready' && sp.signedIn() && now - lastPoll > (playing ? 2500 : 4000)) { lastPoll = now; poll(cur); }
   if (phase === 'ready' && playing && !busy && cur && cur.ms >= sideEnd(cur)) flipSide();
   headMat.emissiveIntensity = phase === 'loaded' && !busy ? .6 + .5 * Math.sin(now / 260) : 0;
-  if (phase === 'ready' && !busy && cur) { armTheta = armPlay(cur); if (!cueUp) armUp = playing ? .03 * Math.sin(ang) + .03 : 0; applyArm(); }
+  if (phase === 'ready' && !busy && cur) { const tgt = armPlay(cur); armTheta += (tgt - armTheta) * Math.min(1, dt * .9);   // a skip glides over a few seconds
+    if (!cueUp) armUp = playing ? .03 * Math.sin(ang) + .03 : 0; applyArm(); }
   applyCam();
-  bokeh.uniforms.focus.value = camera.position.distanceTo(new THREE.Vector3(cs.lx, cs.ly, cs.lz)); film.uniforms.t.value = (now % 10000) / 1000;
+  bokeh.uniforms.focus.value = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz));   // shelf shots focus on the spines film.uniforms.t.value = (now % 10000) / 1000;
   composer.render(); requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);

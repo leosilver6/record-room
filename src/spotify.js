@@ -64,7 +64,7 @@ async function api(path, opts = {}) {
 const cache = store.get('sp-albums') || {};
 export const cachedAlbum = id => cache[id] || null;
 export async function album(rec) {
-  if (cache[rec.id] && cache[rec.id].v === 2) return cache[rec.id];
+  if (cache[rec.id] && cache[rec.id].v === 3) return cache[rec.id];
   let id = SPOTIFY_IDS[rec.id];
   if (!id) {
     const q = SEARCH[rec.id] || `album:${rec.t} artist:${rec.a}`;
@@ -75,13 +75,13 @@ export async function album(rec) {
   }
   const a = await api('/albums/' + id);
   const tracks = [];
-  for (let page = a.tracks; page; page = page.next ? await api(page.next.replace(API, '')) : null) tracks.push(...page.items.map(t => ({uri: t.uri, ms: t.duration_ms})));
+  for (let page = a.tracks; page; page = page.next ? await api(page.next.replace(API, '')) : null) tracks.push(...page.items.map(t => ({uri: t.uri, ms: t.duration_ms, name: t.name})));
   const total = tracks.reduce((s, t) => s + t.ms, 0);
   // side A ends at the track boundary nearest the halfway point
   let acc = 0, split = 0, best = Infinity;
   for (const t of tracks) { acc += t.ms; const d = Math.abs(acc - total / 2); if (d < best) { best = d; split = acc; } }
   const img = (a.images || []).slice().sort((x, y) => (y.width || 0) - (x.width || 0))[0];
-  cache[rec.id] = {v: 2, id, uri: a.uri, name: a.name, image: img && img.url, tracks, total, split};
+  cache[rec.id] = {v: 3, id, uri: a.uri, name: a.name, image: img && img.url, tracks, total, split};
   store.set('sp-albums', cache); return cache[rec.id];
 }
 // where a position in the whole album falls: which track and how far into it
