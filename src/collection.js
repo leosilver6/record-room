@@ -21,3 +21,13 @@ export function buildRecords() {
   return out;
 }
 export const SIZES = {12: 1, 10: .83, 7: .58};
+
+// the two favorites that stand face-out on the ledge (chosen in the menu)
+const FAV = 'rr-favorites';
+export function favorites() {
+  const ids = new Set(buildRecords().map(r => r[0]));
+  let f = []; try { f = JSON.parse(localStorage.getItem(FAV)) || []; } catch (x) {}
+  if (!Array.isArray(f) || f.length !== 2) f = ['abb', 'fol'];
+  return f.map(id => ids.has(id) ? id : null);
+}
+export function saveFavorites(f) { try { localStorage.setItem(FAV, JSON.stringify(f)); } catch (x) {} }

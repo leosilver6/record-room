@@ -1,7 +1,7 @@
 // The small menu behind the three-line button in the top left corner:
 // the collection (remove a record, add one through Spotify search), Spotify sign-in, and keep-awake.
 import * as sp from './spotify.js';
-import {loadEdits, saveEdits, buildRecords, SIZES} from './collection.js';
+import {loadEdits, saveEdits, buildRecords, SIZES, favorites, saveFavorites} from './collection.js';
 
 const $ = (tag, attrs = {}, ...kids) => { const el = document.createElement(tag); for (const k in attrs) { if (k === 'on') for (const ev in attrs.on) el.addEventListener(ev, attrs.on[ev]); else if (k === 'class') el.className = attrs[k]; else el.setAttribute(k, attrs[k]); } for (const c of kids) el.append(c); return el; };
 export const awakeOn = () => localStorage.getItem('rr-awake') !== 'off';
@@ -29,11 +29,18 @@ export function initMenu() {
         : row($('span', {}, 'Not connected'), $('button', {on: {click: () => sp.signIn()}}, 'Connect'))) : $('span', {}, 'No Spotify app set up.')),
       section('Display', row($('label', {for: 'awk'}, 'Keep the screen on while playing'),
         Object.assign($('input', {type: 'checkbox', id: 'awk'}), {checked: awakeOn(), onchange: e => localStorage.setItem('rr-awake', e.target.checked ? 'on' : 'off')}))),
+      section('Favorites', $('p', {class: 'note'}, 'These two stand face-out on the ledge.'), ...favPickers(recs)),
       section(`Collection (${recs.length})`, addBox(edits), recs.length ? $('p', {class: 'note'}, 'Changes appear on the shelf when you close this menu.') : '', $('ul', {class: 'list'}, ...recs.map(r => $('li', {},
         $('span', {}, $('b', {}, r.t), ' ', $('small', {}, r.a)),
         $('button', {class: 'rm', 'aria-label': 'Remove ' + r.t, title: 'Remove', on: {click: () => { remove(edits, r.id); }}}, '✕'))))),
       (edits.removed.length || edits.added.length) ? $('button', {class: 'reset', on: {click: () => { saveEdits({removed: [], added: []}); dirty = true; render(); }}}, 'Restore the original 28 records') : ''
     );
+  }
+  function favPickers(recs) {
+    const f = favorites();
+    return [0, 1].map(i => row($('label', {for: 'fav' + i}, i ? 'Right' : 'Left'),
+      Object.assign($('select', {id: 'fav' + i}, $('option', {value: ''}, 'None'), ...recs.map(r => { const o = $('option', {value: r.id}, r.t); if (r.id === f[i]) o.selected = true; return o; })),
+        {onchange: e => { const g = favorites(); g[i] = e.target.value || null; if (g[1 - i] === g[i]) g[1 - i] = null; saveFavorites(g); dirty = true; render(); }})));
   }
   function remove(edits, id) {
     if (edits.added.some(a => a.id === id)) edits.added = edits.added.filter(a => a.id !== id); else edits.removed.push(id);

@@ -10,8 +10,10 @@ import HDRI from '@pmndrs/assets/hdri/apartment.exr.js';
 import {VINYL} from './data.js';
 import {buildRecords} from './collection.js';
 import {initMenu, awakeOn, initIdle} from './menu.js';
+import {favorites} from './collection.js';
 const D = buildRecords();               // the built-in list with this device's additions and removals
 import * as sp from './spotify.js';
+import {TRACKS} from './tracks.js';
 import {cover} from './covers.js';
 
 const $ = i => document.getElementById(i);
@@ -343,7 +345,7 @@ function box(w, h, d, mat, x, y, z, rad = .7) {
 const BOOKEND_H = 17, LEDGE_D = 34, LEDGE_FRONT = -24 + LEDGE_D;      // wall is at z -24
 // one long ledge: the record row on the left, a few favourites standing face-out on the right
 const SHX = -16, LEDGE_L = -44, LEDGE_R = 60;
-const FACE = {abb: {x: 20, z: 1.6, tilt: -.1}, fol: {x: 41, z: 0, tilt: -.075}};
+const FACE = {}; { const [a, b] = favorites(); if (a) FACE[a] = {x: 20, z: 1.6, tilt: -.1}; if (b) FACE[b] = {x: 41, z: 0, tilt: -.075}; }   // the two favorites picked in the menu stand face-out
 { const lw = walnut.clone(); lw.map = walnut.map.clone(); lw.map.repeat.set(1, .55); lw.map.offset.set(0, .2); lw.map.needsUpdate = true; lw.envMapIntensity = .12;   // the underside sits in shadow, not lit by the bright probe
   box(LEDGE_R - LEDGE_L, 2.6, LEDGE_D, lw, (LEDGE_L + LEDGE_R) / 2, ROWB[0] - 1.3, -24 + LEDGE_D / 2, .25); }
 const bookendMat = walnutV;
@@ -692,7 +694,9 @@ async function setView(name, ms) {
 /* ---------- music: Spotify when signed in, otherwise a silent clock so the arm still travels ---------- */
 let playing = false, note = '', seq = 0, lastPoll = 0, lastCmd = 0, external = false;
 const FAKE = {split: 120000, total: 240000};       // two minutes a side when there is no album to go by
-const alOf = r => (r.al && r.al.tracks && r.al.tracks.length) ? r.al : FAKE;
+// sides follow the printed tracklist (the real LP split where known): side B starts after side A's songs
+function lpSides(r) { const t = TRACKS[r.id], al = r.al; if (!t || !al || al.lp || !al.tracks || al.tracks.length <= t.A.length || !t.B.length) return; al.lp = true; al.split = al.tracks.slice(0, t.A.length).reduce((n, x) => n + x.ms, 0); }
+const alOf = r => (r.al && r.al.tracks && r.al.tracks.length) ? (lpSides(r), r.al) : FAKE;
 const sideStart = r => r.side ? alOf(r).split : 0;
 const sideEnd = r => r.side ? alOf(r).total : alOf(r).split;
 const sideFrac = r => THREE.MathUtils.clamp((r.ms - sideStart(r)) / Math.max(1, sideEnd(r) - sideStart(r)), 0, 1);
