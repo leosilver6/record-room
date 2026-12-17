@@ -394,6 +394,7 @@ R.forEach(r => {
 function refreshCover(r) {
   const m = r.mesh.material[0]; m.map.dispose(); m.map = tex(frontCanvas(r)); m.needsUpdate = true;
 }
+// real covers bundled with the page (covers/<id>.jpg); a photo the user picked still wins
 function loadCovers() { R.forEach(r => cover(r).then(im => { if (im) { r.img = im; refreshCover(r); } })); }
 // gravity: the records lean left as one stack, the first against the side wall and each resting face to face on the one before it
 const LEAN = .2;
@@ -444,8 +445,16 @@ const VIEWS = {
   shelf: () => ({lx: 0, ly: 47, lz: 0, d: fitDist(56, 112), e: 5}),
   sleeve: () => ({lx: 0, ly: 74, lz: 78, d: fitDist(38, 42), e: 0}),
   sleeveOut: () => ({lx: 19, ly: 74, lz: 78, d: fitDist(76, 44), e: 0}),
-  close: () => ({lx: -2, ly: 24, lz: TZ + 1, d: fitDist(51, 44), e: 47})
+  close: () => ({lx: -2, ly: 24, lz: TZ + 1, d: fitDist(51, 44), e: 47}),
+  shelfL: () => halfView(0),
+  shelfR: () => halfView(1)
 };
+// a close shot of one half of the stack, so every spine in it is readable on a phone
+function halfView(h) {
+  const n = SHELF.length, recs = SHELF.slice(h ? n / 2 : 0, h ? n : n / 2), xs = recs.map(r => r.home.x);
+  const x0 = Math.min(...xs) - 4, x1 = Math.max(...xs) + 4;
+  return {lx: (x0 + x1) / 2, ly: ROWB[0] + 22, lz: 15, d: fitDist(Math.max(22, x1 - x0), 46), e: 3};
+}
 let viewName = 'shelf', cs = VIEWS.shelf(), yaw = 0, pitch = 0, tYaw = 0, tPitch = 0, zf = 1, tZf = 1;
 function resize() {
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -483,7 +492,7 @@ const sideFrac = r => THREE.MathUtils.clamp((r.ms - sideStart(r)) / Math.max(1, 
 function prefetch(r) { if (sp.signedIn() && !r.al) sp.album(r).then(al => { r.al = al; }).catch(() => {}); }
 async function startMusic(r) {
   const my = ++seq; note = '';
-  if (!sp.signedIn()) { note = sp.hasClientId() ? 'Connect Spotify to hear this record.' : ''; ui(); return; }
+  if (!sp.signedIn()) return;                       // the Connect Spotify link is already on screen
   try {
     if (!r.al) r.al = await sp.album(r);
     if (my !== seq || !playing) return;
@@ -527,7 +536,7 @@ const sideName = r => r.side ? 'side B' : 'side A';
 const flatRx = r => r.side ? Math.PI : 0;           // disc lying flat with the current side up
 
 function ui() {
-  const h = {shelf: 'Tap a record on the shelf.', sleeve: 'Tap the sleeve to take the disc out, or tap outside it to put it back.', loaded: 'Tap the tone arm to play, or tap the record to put it away.',
+  const h = {shelf: zoomHalf === null ? 'Tap a side of the shelf to look closer.' : lifted ? 'Tap it again to pull it out.' : 'Tap a spine to lift it. Tap outside the shelf to step back.', sleeve: 'Tap the sleeve to take the disc out, or tap outside it to put it back.', loaded: 'Tap the tone arm to play, or tap the record to put it away.',
     ready: note ? note : playing ? `Now spinning ${cur && cur.t}, ${sideName(cur)}.` : cueUp ? 'Needle lifted with the cue lever. Tap the lever to lower it.' : 'Stopped. Press START, or lift the arm to put the record away.',
     flip: 'Side finished. Turning the record over.'};
   $('hint').textContent = note;                   // no instructions on screen; only a Spotify problem is shown
@@ -708,11 +717,35 @@ cvs.addEventListener('pointermove', e => {
   if (!down) { cvs.style.cursor = pick(e) ? 'pointer' : 'default'; nameAt(e); return; }
   const dx = e.clientX - down.x, dy = e.clientY - down.y; if (Math.hypot(dx, dy) > 6) down.moved = true;
 });
+let zoomHalf = null, lifted = null;
+function showCap(r) { const c = $('cap'); if (!c) return; if (r) { c.firstChild.textContent = r.t; c.lastChild.textContent = r.a; c.classList.add('on'); } else c.classList.remove('on'); }
+// slide it up along its own lean, parallel to its neighbours, so it never cuts into them
+function liftTo(r, up) { const p0 = r.mesh.position.clone(), k = up ? 7 : 0, x1 = r.home.x - Math.sin(r.lean) * k, y1 = r.home.y + Math.cos(r.lean) * k, z1 = r.home.z + (up ? 2 : 0);
+  return tw(up ? 380 : 300, p => { r.mesh.position.set(lerp(p0.x, x1, p), lerp(p0.y, y1, p), lerp(p0.z, z1, p)); }, out); }
+function liftRec(r) { if (lifted && lifted !== r) liftTo(lifted, false); lifted = r; liftTo(r, true); showCap(r); ui(); }
+function lower() { if (lifted) liftTo(lifted, false); lifted = null; showCap(null); }
+async function zoomTo(h) { if (busy) return; busy = true; zoomHalf = h; ui(); await setView(h ? 'shelfR' : 'shelfL', 1100); busy = false; ui(); }
+async function zoomOut() { if (busy) return; busy = true; lower(); zoomHalf = null; ui(); await setView('shelf', 1000); busy = false; ui(); }
+const halfOf = r => SHELF.indexOf(r) < SHELF.length / 2 ? 0 : 1;
+// which half of the shelf a tap landed on, even between records
+function shelfHalfAt(e) {
+  const rc = cvs.getBoundingClientRect(); ptr.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(ptr, camera);
+  const pt = new THREE.Vector3(); if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -15), pt)) return null;
+  if (Math.abs(pt.x) > W_IN / 2 + 2 || pt.y < ROWB[0] - 2 || pt.y > ROWB[0] + 40) return null;
+  const n = SHELF.length, split = (SHELF[n / 2 - 1].home.x + SHELF[n / 2].home.x) / 2; return pt.x < split ? 0 : 1;
+}
+async function shelfTap(e, o) {
+  const r = o && o.userData.rec;
+  if (zoomHalf === null) { const h = r ? halfOf(r) : shelfHalfAt(e); if (h !== null) zoomTo(h); return; }
+  if (!r) return zoomOut();
+  if (r !== lifted) return liftRec(r);
+  lifted = null; showCap(null); zoomHalf = null; pull(r);
+}
 let named = null;
 function nameAt(e) {
-  if (phase !== 'shelf' || busy) return; const o = pick(e), r = o && o.userData.rec;
+  if (phase !== 'shelf' || busy || lifted) return; const o = pick(e), r = o && o.userData.rec;
   if (r === named) return; named = r;
-  if (r) $('hint').textContent = `${r.t} · ${r.a}`; else ui();
+  if (!r) ui();
 }
 cvs.addEventListener('pointerleave', () => { if (named) { named = null; ui(); } });
 const endPtr = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = 0; };
@@ -721,6 +754,7 @@ cvs.addEventListener('pointerup', e => {
   endPtr(e); const d = down; if (pts.size === 0) down = null; if (!d || d.moved || performance.now() - d.t > 600) return;
   sp.unlock();
   const o = pick(e);
+  if (phase === 'shelf') { if (!busy) shelfTap(e, o); return; }
   if (!o) { if (phase === 'sleeve' && !busy) putBack(); return; }
   if (o === discM) { if (!busy && phase === 'loaded') putBack(); return; }
   const k = o.userData.kind;
@@ -734,7 +768,7 @@ cvs.addEventListener('pointerup', e => {
 
 
 $('sp').onclick = e => { e.preventDefault(); sp.signIn(); };
-addEventListener('keydown', e => { if (e.key === 'Escape' && phase !== 'shelf') putBack(); });
+addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (phase !== 'shelf') putBack(); else if (zoomHalf !== null) zoomOut(); });
 
 /* ---------- loop ---------- */
 let last = performance.now();
@@ -756,7 +790,7 @@ function frame(now) {
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
 sp.handleRedirect().catch(e => e.message).then(msg => { sp.warmUp(); loadCovers(); ui(); if (msg) $('hint').textContent = msg; });
-window.__rr = {armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }};
+window.__rr = {armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
 // test hook: does the disc pass through a sleeve wall, or a moving sleeve through a shelved one?
 { const inv = new THREE.Matrix4(), q = new THREE.Vector3();
   const inside = (r, p, sh = .02) => { inv.copy(r.mesh.matrixWorld).invert(); q.copy(p).applyMatrix4(inv); return Math.abs(q.x) < r.th / 2 - sh && Math.abs(q.y) < r.size / 2 - sh && Math.abs(q.z) < r.size / 2 - sh; };
