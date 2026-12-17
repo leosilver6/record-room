@@ -9,7 +9,7 @@ import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js';
 import HDRI from '@pmndrs/assets/hdri/apartment.exr.js';
 import {VINYL} from './data.js';
 import {buildRecords} from './collection.js';
-import {initMenu, awakeOn} from './menu.js';
+import {initMenu, awakeOn, initIdle} from './menu.js';
 const D = buildRecords();               // the built-in list with this device's additions and removals
 import * as sp from './spotify.js';
 import {cover} from './covers.js';
@@ -94,7 +94,7 @@ function woodTex(base, dark, rep, horiz) {
 }
 function wallTex() {
   const c = canvas(512, 512), x = c.getContext('2d');
-  x.fillStyle = '#4b4651'; x.fillRect(0, 0, 512, 512);
+  x.fillStyle = '#5d7397'; x.fillRect(0, 0, 512, 512);   // the dusty blue of Leo's wall
   for (let i = 0; i < 16000; i++) { x.fillStyle = `rgba(${rnd() < .5 ? '255,255,255' : '0,0,0'},${rnd() * .022})`; x.fillRect(rnd() * 512, rnd() * 512, 1 + rnd() * 2, 1 + rnd() * 2); }
   for (let i = 0; i < 40; i++) { const px = rnd() * 512, py = rnd() * 512, g = x.createRadialGradient(px, py, 0, px, py, 60 + rnd() * 80); g.addColorStop(0, `rgba(${rnd() < .5 ? '255,255,255' : '0,0,0'},.02)`); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 512, 512); }
   return tex(c, [3, 2]);
@@ -180,12 +180,25 @@ function backCanvas(r) {
   x.globalAlpha = 1; paper(x, S, r.g === 0); return c;
 }
 const FACES = ['600 {s}px Futura,"Trebuchet MS",sans-serif', 'italic 500 {s}px Didot,"Bodoni 72",Georgia,serif', '700 {s}px "Helvetica Neue",Arial,sans-serif', '500 {s}px "American Typewriter","Courier New",monospace', '600 {s}px "Gill Sans","Gill Sans MT",sans-serif', '700 {s}px Optima,Candara,sans-serif', '500 {s}px Georgia,serif', '800 {s}px Avenir,"Segoe UI",sans-serif'];
+// spine colours come from the cover itself: the strip along its left edge (where the spine wraps) and its strongest accent
+function coverPalette(im) {
+  const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 48, 48);
+  const d = x.getImageData(0, 0, 48, 48).data; let er = 0, eg = 0, eb = 0, n = 0, best = null, bs = -1;
+  for (let y = 0; y < 48; y++) for (let i = 0; i < 48; i++) { const k = (y * 48 + i) * 4, R0 = d[k], G0 = d[k + 1], B0 = d[k + 2];
+    if (i < 4) { er += R0; eg += G0; eb += B0; n++; }
+    const mx = Math.max(R0, G0, B0), mn = Math.min(R0, G0, B0), sat = mx ? (mx - mn) / mx : 0, sc = sat * (mx / 255); if (sc > bs) { bs = sc; best = [R0, G0, B0]; } }
+  const hex = (a, b, c2) => '#' + [a, b, c2].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+  const bg = [er / n, eg / n, eb / n], lum = (bg[0] * .3 + bg[1] * .59 + bg[2] * .11) / 255;
+  const accLum = best ? (best[0] * .3 + best[1] * .59 + best[2] * .11) / 255 : 0;
+  const ink = lum > .55 ? '#1a1a1a' : '#f2efe8';
+  return {bg: hex(...bg), ink, acc: best && bs > .35 && Math.abs(accLum - lum) > .3 ? hex(...best) : ink};
+}
 function spineCanvas(r) {
   const W = Math.max(24, Math.round(r.th / 31 * 1000 * 1.8)), H = 1000, c = canvas(W, H), x = c.getContext('2d');
   // most spines are printed on plain white or black stock; some carry the cover colour
-  const kind = (r.i * 7) % 10, stock = kind < 4 ? '#ece8df' : kind < 7 ? '#141414' : r.bg;
+  const kind = (r.i * 7) % 10, pal = r.img && r.img.complete ? (r.pal = r.pal || coverPalette(r.img)) : null, stock = pal ? pal.bg : kind < 4 ? '#ece8df' : kind < 7 ? '#141414' : r.bg;
   const lum = h => { const n = parseInt(h.slice(1), 16); return ((n >> 16) * .3 + ((n >> 8) & 255) * .59 + (n & 255) * .11) / 255; };
-  const ink = kind < 4 ? '#1a1a1a' : kind < 7 ? '#ece8df' : (lum(r.bg) > .55 ? '#1a1a1a' : '#f2efe8');
+  const ink = pal ? pal.ink : kind < 4 ? '#1a1a1a' : kind < 7 ? '#ece8df' : (lum(r.bg) > .55 ? '#1a1a1a' : '#f2efe8');
   x.fillStyle = stock; x.fillRect(0, 0, W, H);
   x.save(); x.translate(W / 2, H / 2); x.rotate(Math.PI / 2);
   x.fillStyle = ink; x.textBaseline = 'middle';
@@ -196,7 +209,7 @@ function spineCanvas(r) {
   while (!fits() && sz > 9) sz--;
   x.font = face.replace('{s}', sz);
   // artist on the left, title after it, catalogue number at the far end
-  x.textAlign = 'left'; x.globalAlpha = .9; x.fillText(A, -H / 2 + 40, 0);
+  x.textAlign = 'left'; x.globalAlpha = .9; if (pal) x.fillStyle = pal.acc; x.fillText(A, -H / 2 + 40, 0); x.fillStyle = ink;
   x.globalAlpha = 1; x.fillText(T, -H / 2 + 40 + x.measureText(A).width + sz * 1.6, 0);
   x.font = `500 ${Math.max(9, sz * .7 | 0)}px "Helvetica Neue",Arial,sans-serif`; x.textAlign = 'right'; x.globalAlpha = .7;
   x.fillText(['ST-', 'SR ', 'LP ', 'MCA-', 'CL '][r.i % 5] + (1000 + r.i * 377 % 9000), H / 2 - 24, 0);
@@ -255,34 +268,44 @@ const caseG = new THREE.Group(); scene.add(caseG);
 function box(w, h, d, mat, x, y, z, rad = .7) {
   const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 5, rad), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; caseG.add(m); return m;
 }
-const PT = 1.8;                                   // panel thickness, like 18 mm veneered ply
-box(W_IN + PT * 2, PT, 36, walnut, 0, ROWB[0] - PT / 2, 0, .18);
-box(W_IN + PT * 2, PT, 36, walnut, 0, ROWB[0] + 36 + PT / 2, 0, .18);
-box(PT, 36 + PT * 2, 36, walnutV, -W_IN / 2 - PT / 2, ROWB[0] + 18, 0, .18);
-box(PT, 36 + PT * 2, 36, walnutV, W_IN / 2 + PT / 2, ROWB[0] + 18, 0, .18);
-// lighter solid-wood edge banding on the front faces
-{ const band = new THREE.MeshPhysicalMaterial({map: woodTex('#5f3b23', 'rgba(22,9,3,', [1, 1], true), roughness: .5, clearcoat: .3, clearcoatRoughness: .45, envMap: scene.environment, envMapIntensity: .3});
-  for (const [w, h, x, y] of [[W_IN + PT * 2, PT, 0, ROWB[0] - PT / 2], [W_IN + PT * 2, PT, 0, ROWB[0] + 36 + PT / 2], [PT, 36 + PT * 2, -W_IN / 2 - PT / 2, ROWB[0] + 18], [PT, 36 + PT * 2, W_IN / 2 + PT / 2, ROWB[0] + 18]]) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w - .25, h - .25), band); m.position.set(x, y, 18.02); caseG.add(m); } }
-// hidden wall cleat: a dark gap line under the box where it meets the wall
-{ const cl = new THREE.Mesh(new THREE.BoxGeometry(W_IN, 1.2, 1.5), new THREE.MeshStandardMaterial({color: '#140d08', roughness: .9})); cl.position.set(0, ROWB[0] + 30, -18.6); caseG.add(cl); }
-for (const m of [walnut, walnutV]) { m.envMap = scene.environment; m.envMapIntensity = .3; }
-const backP = new THREE.Mesh(new THREE.PlaneGeometry(W_IN + 2, 38), new THREE.MeshStandardMaterial({map: woodTex('#3a2414', 'rgba(14,6,2,', [1, 1], false), color: '#9a8a80', roughness: .8, envMap: scene.environment, envMapIntensity: .2}));
-backP.position.set(0, ROWB[0] + 17.5, -17.4); backP.receiveShadow = true; caseG.add(backP);
+// a floating walnut ledge on the wall (hidden brackets), records standing between two walnut bookends
+const BOOKEND_H = 17, LEDGE_D = 34, LEDGE_FRONT = -24 + LEDGE_D;      // wall is at z -24
+box(W_IN + 16, 2.6, LEDGE_D, walnut, 0, ROWB[0] - 1.3, -24 + LEDGE_D / 2, .25);
+const bookendMat = walnutV;
+function bookend(x, side) {                            // an L-shaped walnut bookend: upright plate plus a foot under the records
+  const up = new THREE.Mesh(new RoundedBoxGeometry(1.4, BOOKEND_H, 13, 3, .2), bookendMat); up.position.set(x, ROWB[0] + BOOKEND_H / 2, LEDGE_FRONT - 10); up.castShadow = up.receiveShadow = true; caseG.add(up);
+  const ft = new THREE.Mesh(new RoundedBoxGeometry(6, .5, 13, 2, .1), bookendMat); ft.position.set(x + side * 3, ROWB[0] + .25, LEDGE_FRONT - 10); ft.receiveShadow = true; caseG.add(ft); return up;
+}
+bookend(-W_IN / 2 - .7, -1);
+const rightEnd = bookend(W_IN / 2, 1);   // feet point outward so nothing passes through the records
 
 const table = new THREE.Group(); scene.add(table);
 function tbox(w, h, d, mat, x, y, z, rad = .4) { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, rad), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; table.add(m); return m; }
 const TZ = 36;
-tbox(90, 2.6, 52, oak, 0, 13.7, TZ, 1.1);                                    // top with a softened, hand-rounded edge
-tbox(84, .35, 46, new THREE.MeshStandardMaterial({color: '#1a120c', roughness: .9}), 0, 12.25, TZ, .1);   // shadow gap under the top
-for (const [w, d, z] of [[78, 1.8, TZ + 20.5], [78, 1.8, TZ - 20.5]]) tbox(w, 5, d, oak, 0, 9.6, z, .3);   // recessed aprons
-for (const [w, d, x] of [[1.8, 39, -38.5], [1.8, 39, 38.5]]) tbox(w, 5, d, oak, x, 9.6, TZ, .3);
-{ const brass = new THREE.MeshPhysicalMaterial({color: '#c9a45c', metalness: 1, roughness: .28});
-  const legGeo = new THREE.CylinderGeometry(1.9, 1.05, 78, 32); legGeo.translate(0, -39, 0);
+// Leo's dresser: a solid walnut three-drawer chest, wood-and-steel pulls, short black legs with brass caps
+{ const dw = new THREE.MeshPhysicalMaterial({map: woodTex('#4a2414', 'rgba(16,5,1,', [1, 1], false), roughness: .42, clearcoat: .5, clearcoatRoughness: .3, envMap: scene.environment, envMapIntensity: .3});
+  const dwH = new THREE.MeshPhysicalMaterial({map: woodTex('#3f1e10', 'rgba(14,4,1,', [1, 1], true), roughness: .4, clearcoat: .55, clearcoatRoughness: .3, envMap: scene.environment, envMapIntensity: .3});
+  const pullWood = new THREE.MeshPhysicalMaterial({map: woodTex('#7a4a2c', 'rgba(30,12,4,', [1, 1], true), roughness: .45, clearcoat: .3});
+  const steel = new THREE.MeshPhysicalMaterial({color: '#bfc2c6', metalness: 1, roughness: .35, roughnessMap: brushTex([1, 1], true)});
+  const legBlack = new THREE.MeshPhysicalMaterial({color: '#0e0d0d', roughness: .4, clearcoat: .5});
+  const brass = new THREE.MeshPhysicalMaterial({color: '#c9a45c', metalness: 1, roughness: .28});
+  const W = 92, Dp = 48, top = 15, bot = -57;
+  tbox(W + 2, 2.4, Dp + 1.5, dwH, 0, top - 1.2, TZ, .3);                           // top with a slight overhang
+  tbox(W, top - 2.4 - bot, Dp, dw, 0, (top - 2.4 + bot) / 2, TZ, .3);              // carcass
+  tbox(W + .6, 2.2, Dp + .6, dwH, 0, bot + 1.1, TZ, .3);                            // plinth band
+  const fz = TZ + Dp / 2 + .35; let y = top - 3.6;
+  for (const h of [15.5, 15.5, 33.5]) {                                            // drawer fronts with a reveal between them
+    const fr = tbox(W - 6, h, .9, dw, 0, y - h / 2, fz, .15);
+    for (const px of [-W / 4 - 1, W / 4 + 1]) {
+      const py = h > 20 ? y - h * .5 : y - h / 2;
+      tbox(10.5, 1.5, 1.4, pullWood, px, py, fz + 1.6, .2);
+      for (const e of [-1, 1]) tbox(1.5, 2.1, 2.6, steel, px + e * 5.9, py, fz + 1.1, .25);
+    }
+    y -= h + 1.1;
+  }
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const leg = new THREE.Group(); leg.position.set(sx * 36, 12, TZ + sz * 18); leg.rotation.z = sx * .07; leg.rotation.x = -sz * .07; table.add(leg);   // splayed outward
-    const m = new THREE.Mesh(legGeo, oakV); m.castShadow = m.receiveShadow = true; leg.add(m);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.05, 3, 32), brass); cap.position.y = -76.6; cap.castShadow = true; leg.add(cap); } }
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2, 8.5, 32), legBlack); leg.position.set(sx * (W / 2 - 4), bot - 4.25, TZ + sz * (Dp / 2 - 4)); leg.castShadow = true; table.add(leg);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.1, 2.4, 32), brass); cap.position.set(sx * (W / 2 - 4), -66.8, TZ + sz * (Dp / 2 - 4)); table.add(cap); } }
 
 const TT = new THREE.Group(); TT.position.set(0, 15, TZ); scene.add(TT);
 { const c = canvas(256, 256), x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 40, 128, 128, 128); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(.55, 'rgba(0,0,0,.45)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 256);
@@ -315,10 +338,11 @@ const alu = new THREE.MeshPhysicalMaterial({color: '#cfd2d8', metalness: 1, roug
 const aluFlat = new THREE.MeshPhysicalMaterial({color: '#d4d6db', metalness: 1, roughness: .28, roughnessMap: brushTex([1, 1]), anisotropy: .8});
 const chrome = new THREE.MeshPhysicalMaterial({color: '#eceef2', metalness: 1, roughness: .07});
 const rubber = new THREE.MeshPhysicalMaterial({color: '#121214', roughness: .78});
-const veneer = new THREE.MeshPhysicalMaterial({map: woodTex('#4a2c18', 'rgba(20,8,2,', [1, 1], true), roughness: .32, clearcoat: .9, clearcoatRoughness: .14});
+const veneer = new THREE.MeshPhysicalMaterial({map: woodTex('#4a2c18', 'rgba(20,8,2,', [1, 1], true), roughness: .5, clearcoat: .25, clearcoatRoughness: .42, envMapIntensity: .25});
 
-const plinth = new THREE.Mesh(new RoundedBoxGeometry(46, 6.2, 36, 6, 1.4), veneer); plinth.position.y = 3.5; plinth.castShadow = plinth.receiveShadow = true; TT.add(plinth);
-const plate = new THREE.Mesh(new RoundedBoxGeometry(44.6, .6, 34.6, 4, .28), satinBlack); plate.position.y = 6.75; plate.castShadow = plate.receiveShadow = true; TT.add(plate);
+const knobFootMat = new THREE.MeshPhysicalMaterial({color: '#0e0e10', roughness: .35, metalness: .6, clearcoat: .5});
+const plinth = new THREE.Mesh(new RoundedBoxGeometry(46, 4.2, 36, 4, .35), veneer); plinth.position.y = 4.5; plinth.castShadow = plinth.receiveShadow = true; TT.add(plinth);
+const plate = new THREE.Mesh(new RoundedBoxGeometry(45.4, .6, 35.4, 3, .2), satinBlack); plate.position.y = 6.75; plate.castShadow = plate.receiveShadow = true; TT.add(plate);
 const PC = new THREE.Vector3(-5, 7, 2);      // platter centre in TT space
 // platter: polished rim with strobe dots, lathe-turned profile
 const platterGeo = new THREE.LatheGeometry([[0, 0], [15.2, 0], [15.75, .2], [15.75, 1.4], [15.6, 1.6], [0, 1.6]].map(([r, y]) => new THREE.Vector2(r, y)), 160);
@@ -327,7 +351,7 @@ const platter = new THREE.Mesh(platterGeo, new THREE.MeshPhysicalMaterial({map: 
 const mat = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, .3, 128), [rubber, new THREE.MeshPhysicalMaterial({map: matTex(), roughness: .95}), rubber]); mat.position.set(PC.x, PC.y + 1.75, PC.z); mat.receiveShadow = true; TT.add(mat);
 const spindle = new THREE.Mesh(new THREE.CapsuleGeometry(.3, 1.1, 6, 20), chrome); spindle.position.set(PC.x, PC.y + 2.6, PC.z); TT.add(spindle);
 // feet: rubber with a chrome collar
-for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ttm(new THREE.CylinderGeometry(2.2, 2.5, 1.3, 40), rubber, x * 19.5, .1, z * 14.5); ttm(new THREE.TorusGeometry(2.25, .14, 10, 40), chrome, x * 19.5, .78, z * 14.5).rotation.x = Math.PI / 2; }
+for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ttm(new THREE.CylinderGeometry(1.9, 2.1, 2.8, 40), knobFootMat, x * 16, 1, z * 11.5); ttm(new THREE.CylinderGeometry(2.15, 2.15, .3, 40), rubber, x * 16, -.25, z * 11.5); }   // tall feet set well in from the edges
 // printed markings
 function lblCanvas(text) { const c = canvas(256, 64), g = c.getContext('2d'); g.fillStyle = '#eef0f3'; g.font = '600 36px "Helvetica Neue",Helvetica,Arial,sans-serif'; try { g.letterSpacing = '4px'; } catch (e) {} g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(text, 128, 44); return c; }
 const LBL_Z = 16.45;                                 // every marking printed on one baseline, at one size, just in front of its key
@@ -383,7 +407,7 @@ const head = new THREE.Mesh(new RoundedBoxGeometry(3.8, .6, 1.5, 3, .22), headMa
 const cart = new THREE.Mesh(new RoundedBoxGeometry(2.4, 1.3, 1.2, 3, .22), new THREE.MeshPhysicalMaterial({color: '#d9d9de', roughness: .25, metalness: .3, clearcoat: .8})); cart.position.set(-L + .6, 2.35, 0); armLift.add(cart);
 const stylus = new THREE.Mesh(new THREE.ConeGeometry(.12, .7, 12), new THREE.MeshStandardMaterial({color: '#e03030'})); stylus.position.set(-L + .2, 1.5, 0); stylus.rotation.x = Math.PI; armLift.add(stylus);
 // finish to match Leo's deck: walnut top plate, matte black platter with a felt mat, black tonearm
-plate.material = veneer;
+plate.material = veneer.clone(); Object.assign(plate.material, {clearcoat: .12, clearcoatRoughness: .45, roughness: .55, envMap: scene.environment, envMapIntensity: .2});   // satin oiled walnut, not a mirror at low angles
 platter.material = new THREE.MeshPhysicalMaterial({color: '#0d0d0f', roughness: .55, metalness: .25});
 { const fc = canvas(512, 512), fx = fc.getContext('2d'); fx.fillStyle = '#141416'; fx.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 9000; i++) { fx.fillStyle = `rgba(${Math.random() < .5 ? '255,255,255' : '0,0,0'},${Math.random() * .06})`; fx.fillRect(Math.random() * 512, Math.random() * 512, 1 + Math.random() * 3, 1); }
@@ -406,6 +430,37 @@ armHit.userData.kind = 'arm';
     const grille = new THREE.Mesh(new RoundedBoxGeometry(SW - 1.4, SH - 1.4, .6, 3, .2), cloth); grille.position.set(0, SH / 2 + .6, SD / 2 - .05); grille.castShadow = true; sp.add(grille);
     for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const ft = new THREE.Mesh(new THREE.CylinderGeometry(.8, .9, .6, 20), rubber); ft.position.set(fx * (SW / 2 - 1.5), .3, fz * (SD / 2 - 1.5)); sp.add(ft); }
   } }
+// a black wire easel on the right speaker; the sleeve of whatever is playing stands on it
+const EASEL = new THREE.Vector3(34.5, 15 + 27.6, TZ - 3 + 5.5), EASEL_TILT = -.16;
+{ const wire = new THREE.MeshStandardMaterial({color: '#0b0b0b', roughness: .35, metalness: .7});
+  const rod = (len, x, y, z, rx = 0, rz = 0) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(.16, .16, len, 10), wire); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); m.castShadow = true; scene.add(m); return m; };
+  for (const dx of [-5, 5]) {
+    rod(5, EASEL.x + dx, EASEL.y + 2.5, EASEL.z - .8, EASEL_TILT);                 // front uprights
+    rod(5.6, EASEL.x + dx * .5, EASEL.y + 2.3, EASEL.z - 2.6, -.62);               // back legs
+    const hook = new THREE.Mesh(new THREE.TorusGeometry(.75, .16, 8, 18, Math.PI), wire); hook.position.set(EASEL.x + dx, EASEL.y + .9, EASEL.z + .15); hook.rotation.set(0, Math.PI / 2, Math.PI); scene.add(hook);
+  }
+  rod(10.5, EASEL.x, EASEL.y + .25, EASEL.z - 1.2, 0, Math.PI / 2); }
+function easelPose(r) {
+  const h = r.size / 2, c = Math.cos(EASEL_TILT), sn = Math.sin(EASEL_TILT);
+  return {pos: new THREE.Vector3(EASEL.x, EASEL.y + .9 + h * c, EASEL.z + .2 + h * sn - r.th * pulledScale(r) / 2), rx: EASEL_TILT};
+}
+async function toEasel(r, ms = 1500) {
+  const p0 = r.mesh.position.clone(), rx0 = r.mesh.rotation.x, e = easelPose(r), lift = 6;
+  await tw(ms, p => { r.mesh.position.lerpVectors(p0, e.pos, p); r.mesh.position.y += Math.sin(p * Math.PI) * lift; r.mesh.rotation.x = lerp(rx0, e.rx, p); });
+  r.onEasel = true;
+}
+async function fromEasel(r, ms = 1300) {
+  const p0 = r.mesh.position.clone(), rx0 = r.mesh.rotation.x;
+  await tw(ms, p => { r.mesh.position.lerpVectors(p0, sleeveV, p); r.mesh.position.y += Math.sin(p * Math.PI) * 6; r.mesh.rotation.x = lerp(rx0, 0, p); });
+  r.onEasel = false;
+}
+// optional room curtains (mock only for now)
+function curtains() {
+  const cm = new THREE.MeshStandardMaterial({color: '#9a9ca2', roughness: .95, side: THREE.DoubleSide});
+  for (const sx of [-1, 1]) { const g = new THREE.PlaneGeometry(70, 260, 120, 1), pa = g.attributes.position;
+    for (let i = 0; i < pa.count; i++) { const x = pa.getX(i); pa.setZ(i, Math.sin(x * .55) * 2.4 + Math.sin(x * .17) * 1.2); }
+    g.computeVertexNormals(); const m = new THREE.Mesh(g, cm); m.position.set(sx * 92, 60, -21); m.receiveShadow = m.castShadow = true; scene.add(m); }
+}
 // hinged acrylic dust cover with smudges
 const lid = new THREE.Group(); lid.position.set(0, 7.1, -17.6); TT.add(lid);
 // real clear acrylic: transmissive (refracts what is behind it) rather than a tinted see-through overlay
@@ -447,10 +502,11 @@ R.forEach(r => {
   const g = new THREE.Mesh(new RoundedBoxGeometry(r.th, r.size, r.size, 2, Math.min(.18, r.th * .12)), sleeveMats(r));
   g.castShadow = g.receiveShadow = true; r.mesh = g; g.userData.rec = r;
   r.home = new THREE.Vector3(-W_IN / 2 + PITCH / 2 + .4 + r.col * PITCH, ROWB[r.row] + r.size / 2, 0);
-  r.home.z = 15.4 - r.size / 2 + (rnd() - .5) * .35; r.lean = 0;  /* spines flush with the front edge */ r.dLean = (rnd() - .5) * .03; r.twist = 0;
+  r.home.z = LEDGE_FRONT - .5 - r.size / 2 + (rnd() - .5) * .35; r.lean = 0;  /* spines flush with the front edge */ r.dLean = (rnd() - .5) * .03; r.twist = 0;
   g.position.copy(r.home); g.rotation.z = r.lean; scene.add(g);
 });
 function refreshCover(r) {
+  { const sm = r.mesh.material[4]; sm.map.dispose(); sm.map = tex(spineCanvas(r)); sm.needsUpdate = true; }
   const m = r.mesh.material[0]; m.map.dispose(); m.map = tex(frontCanvas(r)); m.needsUpdate = true;
 }
 // real covers bundled with the page (covers/<id>.jpg); a photo the user picked still wins
@@ -481,7 +537,7 @@ function restack(ms = 0, moving = null) {
     const a = LEAN + r.dLean, u = [Math.cos(a), Math.sin(a)], v = [-Math.sin(a), Math.cos(a)];
     // bottom-left corner on the shelf: against the wall for the first, else just clear of every corner of the one before
     let x;
-    if (!prev) x = wl + r.size * Math.sin(a);
+    if (!prev) x = -W_IN / 2 + BOOKEND_H * Math.tan(a);   // first record rests its face on the top edge of the left bookend
     else { const s0 = Math.max(...prev.map(p => p[0] * u[0] + p[1] * u[1])) + GAP; x = (s0 - y0 * u[1]) / u[0]; }
     const bl = [x, y0], c = (i, j) => [bl[0] + u[0] * r.th * i + v[0] * r.size * j, bl[1] + u[1] * r.th * i + v[1] * r.size * j];
     prev = [c(0, 0), c(1, 0), c(0, 1), c(1, 1)];
@@ -494,6 +550,7 @@ function restack(ms = 0, moving = null) {
   return Promise.all(jobs);
 }
 restack();
+{ const last = SHELF[SHELF.length - 1]; rightEnd.position.x = last.home.x + last.th / 2 * Math.cos(last.lean) + 1.4; }
 
 /* ---------- the disc ---------- */
 const discG = new THREE.Group(); scene.add(discG); discG.visible = false;
@@ -513,13 +570,13 @@ function setDisc(r) {
 /* ---------- camera ---------- */
 const TH = Math.tan(THREE.MathUtils.degToRad(20));
 function fitDist(w, h) { const a = camera.aspect; return Math.max(w / (2 * TH * a), h / (2 * TH)); }
-const SHELF_FOCUS = new THREE.Vector3(0, 76, 15);   // front of the record spines
+const SHELF_FOCUS = new THREE.Vector3(0, 76, 9.5);   // front of the record spines
 const VIEWS = {
-  shelf: () => ({lx: 0, ly: 47, lz: 0, d: fitDist(56, 112), e: 5}),
+  shelf: () => camera.aspect > 1 ? {lx: 0, ly: 26, lz: 10, d: fitDist(150, 150), e: 5} : {lx: 0, ly: 47, lz: 0, d: fitDist(56, 112), e: 5},   // iPad landscape sees the whole room
   sleeve: () => ({lx: 0, ly: 74, lz: 78, d: fitDist(38, 42), e: 0}),
   sleeveOut: () => ({lx: 19, ly: 74, lz: 78, d: fitDist(76, 44), e: 0}),
   close: () => ({lx: -2, ly: 24, lz: TZ + 1, d: fitDist(51, 44), e: 47}),
-  shelfZ: () => ({lx: 0, ly: ROWB[0] + 18, lz: 15, d: fitDist(W_IN + 7, 44), e: 3})
+  shelfZ: () => ({lx: 0, ly: ROWB[0] + 17, lz: LEDGE_FRONT, d: fitDist(W_IN + 12, 42), e: 3})
 };
 let viewName = 'shelf', cs = VIEWS.shelf(), yaw = 0, pitch = 0, tYaw = 0, tPitch = 0, zf = 1, tZf = 1;
 function resize() {
@@ -567,7 +624,7 @@ async function startMusic(r) {
     if (r.ms < sideStart(r) || r.ms >= sideEnd(r)) r.ms = sideStart(r);
     lastCmd = performance.now(); await sp.play(r.al, r.ms);
   } catch (e) {
-    note = e.code === 'nodevice' ? 'Open the Spotify app on this device, then press START again.' : e.status === 403 ? 'Spotify playback needs a Premium account.' : 'Spotify did not start. Press START to try again.';
+    note = e.code === 'nodevice' ? 'Open Spotify on this device, then turn the speed knob to start again.' : e.status === 403 ? 'Spotify playback needs a Premium account.' : 'Spotify did not start. Turn the speed knob to try again.';
     ui();
   }
 }
@@ -687,12 +744,12 @@ async function takeOut() {
   const a = discG.position.clone(), b = midV(), c = aboveP(), rx1 = flatRx(r);
   // the sleeve goes home while the camera pans down and the disc follows
   await Promise.all([
-    slideIn(r),
     setView('close', 1900),
     openLid(true),
     tw(1900, p => { discPose(bez(a, b, c, p), lerp(Math.PI / 2, rx1, p)); })
   ]);
   await tw(1050, p => { discPose(new THREE.Vector3(c.x, lerp(c.y, DISC_REST_Y, p), c.z), rx1); }, t => io(t));
+  await toEasel(r);
   discOff = UPRIGHT - sgn() * ang; seat();          // lands with the label upright, platter angle untouched
   discG.position.y = DISC_REST_Y; phase = 'loaded'; busy = false; ui();
 }
@@ -777,7 +834,7 @@ async function putBack(silent) {
     await tw(800, p => discPose(new THREE.Vector3(c.x, lerp(c.y, top.y, p), c.z), rx0), out);
     openLid(false);
     // the sleeve comes out to meet the disc; the disc waits clear of it, then glides in through the open edge
-    const sl = (async () => { const z0 = r.mesh.position.z; await tw(650, p => { r.mesh.position.z = z0 + 34 * p; }); r.out = true; restack(520); const p0 = r.mesh.position.clone(), ps = pulledScale(r), l0 = r.mesh.rotation.z; await tw(1250, p => { r.mesh.position.set(lerp(p0.x, sleeveV.x, p), lerp(p0.y, sleeveV.y, p), lerp(p0.z, sleeveV.z, p)); r.mesh.rotation.z = l0 * (1 - p); r.mesh.rotation.y = -Math.PI / 2 * p; r.mesh.scale.x = lerp(1, ps, p); }); })();
+    await fromEasel(r); const sl = Promise.resolve();
     await Promise.all([sl, setView('sleeveOut', 1900), tw(1900, p => discPose(bez(top, midV(), outV(), p), lerp(rx0, Math.PI / 2, p)))]);
     await Promise.all([tw(1000, p => { discG.position.x = OUT_X * (1 - p); }), setView('sleeve', 1000)]);
     discG.visible = false;
@@ -814,7 +871,7 @@ cvs.addEventListener('pointermove', e => {
 let zoomHalf = null, lifted = null;
 function showCap(r) { const c = $('cap'); if (!c) return; if (r) { c.firstChild.textContent = r.t; c.lastChild.textContent = r.a; c.classList.add('on'); } else c.classList.remove('on'); }
 // slide it straight forward out of the stack, parallel to its neighbours and the side walls, so it never cuts into anything
-function liftTo(r, up) { const p0 = r.mesh.position.clone(), x1 = r.home.x, y1 = r.home.y, z1 = r.home.z + (up ? 9 : 0);
+function liftTo(r, up) { const p0 = r.mesh.position.clone(), x1 = r.home.x, y1 = r.home.y, z1 = r.home.z + (up ? 6 : 0);
   return tw(up ? 380 : 300, p => { r.mesh.position.set(lerp(p0.x, x1, p), lerp(p0.y, y1, p), lerp(p0.z, z1, p)); }, out); }
 function liftRec(r) { if (lifted && lifted !== r) liftTo(lifted, false); lifted = r; liftTo(r, true); showCap(r); ui(); }
 function lower() { if (lifted) liftTo(lifted, false); lifted = null; showCap(null); }
@@ -824,8 +881,8 @@ const halfOf = r => SHELF.indexOf(r) < SHELF.length / 2 ? 0 : 1;
 // which half of the shelf a tap landed on, even between records
 function shelfHalfAt(e) {
   const rc = cvs.getBoundingClientRect(); ptr.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(ptr, camera);
-  const pt = new THREE.Vector3(); if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -15), pt)) return null;
-  if (Math.abs(pt.x) > W_IN / 2 + 2 || pt.y < ROWB[0] - 2 || pt.y > ROWB[0] + 40) return null;
+  const pt = new THREE.Vector3(); if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -LEDGE_FRONT), pt)) return null;
+  if (Math.abs(pt.x) > W_IN / 2 + 8 || pt.y < ROWB[0] - 3 || pt.y > ROWB[0] + 36) return null;
   const n = SHELF.length, split = (SHELF[n / 2 - 1].home.x + SHELF[n / 2].home.x) / 2; return pt.x < split ? 0 : 1;
 }
 async function shelfTap(e, o) {
@@ -884,7 +941,7 @@ function frame(now) {
   composer.render(); requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
-initMenu();
+initMenu(); initIdle();
 sp.handleRedirect().catch(e => e.message).then(msg => { sp.warmUp(); reveal(); ui(); if (msg) $('hint').textContent = msg; });
 window.__rr = {spine: i => { const r = R[i]; const v = r.mesh.localToWorld(new THREE.Vector3(0, r.size * .25, r.size / 2)); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, idx: id => R.findIndex(r => r.id === id), covers: () => R.filter(r => r.img).length, armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
 // test hook: does the disc pass through a sleeve wall, or a moving sleeve through a shelved one?

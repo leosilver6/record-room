@@ -58,6 +58,7 @@ button:focus-visible,label.b:focus-within{outline:3px solid #ffe27a;outline-offs
 #load .disc::after{content:'';position:absolute;inset:22px;border-radius:50%;background:#efe3c8 radial-gradient(circle,#0d0c10 0 2px,transparent 2.5px);box-shadow:inset 0 0 0 2px #b4572a}
 @keyframes rrspin{to{transform:rotate(360deg)}}
 body:not(.ready) #menuBtn,body:not(.ready) #hint,body:not(.ready) #sp{visibility:hidden}
+body.idle #menuBtn{opacity:0!important}body.idle #hint,body.idle #sp{visibility:hidden}
 </style></head><body>
 <div id="load" role="status" aria-label="Loading"><div class="disc"></div></div>
 <canvas id="gl" aria-label="3D record room"></canvas>

@@ -61,3 +61,15 @@ export function initMenu() {
   const section = (title, ...kids) => $('section', {}, $('h2', {}, title), ...kids);
   const row = (...kids) => $('div', {class: 'row'}, ...kids);
 }
+
+// When the screen sits untouched for 3 seconds, the menu button, the song line and the Spotify link
+// disappear so only the room shows; any touch, mouse move or key brings them back.
+export function initIdle(ms = 3000) {
+  let t = 0;
+  const wake = () => {
+    document.body.classList.remove('idle'); clearTimeout(t);
+    t = setTimeout(() => { const m = document.getElementById('menu'); if (m && !m.hidden) return wake(); document.body.classList.add('idle'); }, ms);
+  };
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, wake, {passive: true});
+  wake();
+}
