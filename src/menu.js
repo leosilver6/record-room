@@ -27,7 +27,7 @@ export function initMenu() {
     panel.replaceChildren(
       $('div', {class: 'mh'}, $('b', {}, 'Record Room'), $('button', {class: 'x', 'aria-label': 'Close', on: {click: () => open(false)}}, '×')),
       section('Spotify', sp.hasClientId() ? (sp.signedIn()
-        ? row($('span', {}, 'Connected'), $('button', {on: {click: () => { sp.signOut(); render(); }}}, 'Disconnect'))
+        ? $('div', {}, row($('span', {}, 'Connected'), $('button', {on: {click: () => { sp.signOut(); render(); }}}, 'Disconnect')), spStatus())
         : row($('span', {}, 'Not connected'), $('button', {on: {click: () => sp.signIn()}}, 'Connect'))) : $('span', {}, 'No Spotify app set up.')),
       section('Display', row($('label', {for: 'awk'}, 'Keep the screen on while playing'),
         Object.assign($('input', {type: 'checkbox', id: 'awk'}), {checked: awakeOn(), onchange: e => localStorage.setItem('rr-awake', e.target.checked ? 'on' : 'off')})), lightPicker()),
@@ -37,6 +37,15 @@ export function initMenu() {
         $('button', {class: 'rm', 'aria-label': 'Remove ' + r.t, title: 'Remove', on: {click: () => { remove(edits, r.id); }}}, '✕'))))),
       (edits.removed.length || edits.added.length) ? $('button', {class: 'reset', on: {click: () => { saveEdits({removed: [], added: []}); dirty = true; render(); }}}, 'Restore the original 28 records') : ''
     );
+  }
+  function spStatus() {
+    const box = $('div', {class: 'note'}, 'Checking Spotify…');
+    sp.refreshDevices().then(st => box.replaceChildren(
+      $('div', {}, st.device ? 'Plays on: ' + st.device : 'No Spotify device is awake right now.'),
+      st.error ? $('div', {}, 'Last problem: ' + st.error) : '',
+      st.seen.length > 1 ? $('div', {}, 'Spotify sees: ' + st.seen.join(', ')) : '',
+      st.device ? '' : $('a', {href: 'spotify:', class: 'open'}, 'Open the Spotify app')));
+    return box;
   }
   function lightPicker() {
     const rr = window.recordRoom; if (!rr || !rr.lightings) return '';

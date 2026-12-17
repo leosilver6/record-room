@@ -66,8 +66,10 @@ const fill = new THREE.DirectionalLight('#e4e9f2', .38); fill.position.set(-140,
 const spot = new THREE.SpotLight('#ffe2b8', 16000, 420, .5, .85, 1.6); spot.position.set(-30, 230, 150); spot.target.position.set(0, 60, 0); scene.add(spot, spot.target);
 
 /* ---------- procedural textures ---------- */
-const TEX_K = 2;
-function canvas(w, h) { const c = document.createElement('canvas'); c.width = w * TEX_K; c.height = h * TEX_K; c.getContext('2d').scale(TEX_K, TEX_K); return c; }
+const TOUCH = matchMedia('(pointer: coarse)').matches || /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+const TEX_K = TOUCH ? 1 : 2;   // iOS caps all drawing canvases together (a few hundred MB): full-size wood and print textures on a phone or iPad went past it and records came up blank
+const COVER_K = 2;             // the cover art stays sharp everywhere, since it fills the screen when a sleeve is pulled
+function canvas(w, h, k = TEX_K) { const c = document.createElement('canvas'); c.width = w * k; c.height = h * k; c.getContext('2d').scale(k, k); return c; }
 function tex(c, rep, srgb = true) {
   const t = new THREE.CanvasTexture(c); t.anisotropy = maxAniso;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -180,7 +182,7 @@ function paper(x, S, old) {
   x.lineWidth = 3; x.strokeStyle = 'rgba(0,0,0,.08)'; x.beginPath(); x.moveTo(S * .1, S * (.3 + rnd() * .4)); x.lineTo(S * (.2 + rnd() * .2), S * (.2 + rnd() * .6)); x.stroke();
 }
 function frontCanvas(r) {
-  const S = 512, c = canvas(S, S), x = c.getContext('2d');
+  const S = 512, c = canvas(S, S, COVER_K), x = c.getContext('2d');
   if (r.img) x.drawImage(r.img, 0, 0, S, S);
   else {
     x.fillStyle = r.bg; x.fillRect(0, 0, S, S); artOn(x, r, S);
@@ -668,8 +670,8 @@ R.forEach(r => {
 function faceHome(r) { const f = r.face, h = r.size / 2; return {pos: new THREE.Vector3(f.x, ROWB[0] + h * Math.cos(f.tilt) + .05, -24 + 1.2 + f.z - h * Math.sin(f.tilt)), rx: f.tilt}; }
 function facePose(r) { const p = faceHome(r); r.home = p.pos; r.mesh.position.copy(p.pos); r.mesh.rotation.set(p.rx, -Math.PI / 2, 0); r.mesh.scale.x = pulledScale(r); }
 function refreshCover(r) {
-  { const sm = r.mesh.material[4]; sm.map.dispose(); sm.map = tex(spineCanvas(r)); sm.needsUpdate = true; }
-  const m = r.mesh.material[0]; m.map.dispose(); m.map = tex(frontCanvas(r)); m.needsUpdate = true;
+  { const sm = r.mesh.material[4]; { const old = sm.map.image; sm.map.dispose(); if (old && old.width) old.width = old.height = 0; } sm.map = tex(spineCanvas(r)); sm.needsUpdate = true; }
+  const m = r.mesh.material[0]; { const old = m.map.image; m.map.dispose(); if (old && old.width) old.width = old.height = 0; } m.map = tex(frontCanvas(r)); m.needsUpdate = true;
   { const b = r.mesh.material[1]; b.map.dispose(); b.map = tex(backCanvas(r)); b.needsUpdate = true; }
 }
 // real covers bundled with the page (covers/<id>.jpg); a photo the user picked still wins
@@ -804,7 +806,11 @@ async function startMusic(r) {
     if (r.ms < sideStart(r) || r.ms >= sideEnd(r)) r.ms = sideStart(r);
     sentMs = r.ms; sentAt = performance.now(); lastCmd = Infinity; await sp.play(r.al, r.ms).finally(() => { lastCmd = performance.now(); });   // the grace period runs from when Spotify took the command
   } catch (e) {
-    note = e.code === 'nodevice' ? 'Open Spotify on this device, then lift the needle and set it down again.' : e.status === 403 ? 'Spotify playback needs a Premium account.' : 'Spotify did not start. Lift the needle and set it down to try again.';
+    note = e.code === 'nodevice' ? 'Spotify is asleep on this device. Open the Spotify app for a moment, come back, and set the needle down again.'
+      : e.status === 403 ? 'Spotify playback needs a Premium account.' : e.status === 401 ? 'Spotify signed out. Connect it again in settings.'
+      : e.status === 404 ? 'Spotify could not find this device. Open the Spotify app for a moment, then set the needle down again.'
+      : 'Spotify did not start (' + (e.status || 'no connection') + '). Set the needle down to try again.';
+    sp.noteError(note);
     ui();
   }
 }
@@ -871,7 +877,8 @@ function ui() {
   const h = {shelf: zoomHalf === null ? 'Tap a side of the shelf to look closer.' : lifted ? 'Tap it again to pull it out.' : 'Tap a spine to lift it. Tap outside the shelf to step back.', sleeve: 'Tap the sleeve to take the disc out, or tap outside it to put it back.', loaded: 'Tap the tone arm to play, or tap the record to put it away.',
     ready: note ? note : playing ? `Now spinning ${cur && cur.t}, ${sideName(cur)}.` : cueUp ? 'Needle lifted with the cue lever. Tap the lever to lower it.' : 'Stopped. Press START, or lift the arm to put the record away.',
     flip: 'Side finished. Turning the record over.'};
-  $('hint').textContent = note || (playing && phase === 'ready' ? songNow(cur) : '');   // no instructions; only the song playing or a Spotify problem
+  $('hint').textContent = note || (playing && phase === 'ready' ? songNow(cur) : '');
+  $('hint').classList.toggle('note', !!note);   // no instructions; only the song playing or a Spotify problem
   $('sp').hidden = !(sp.hasClientId() && !sp.signedIn());
 
 }
@@ -1214,8 +1221,13 @@ addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (phase !==
 
 /* ---------- loop ---------- */
 let last = performance.now(), focusD = -1;
+let perfT = 0, perfN = 0, shadowTick = 0, lastSh = NaN;
 function frame(now) {
   const realDt = Math.min(1, (now - last) / 1000), dt = Math.min(.05, realDt); last = now;
+  if (!document.hidden && realDt < .5) { perfT += realDt; perfN++; if (perfT > 3) { const avg = perfT / perfN, pr = renderer.getPixelRatio(); if (avg > 1 / 40) { if (pr > 1.3) { renderer.setPixelRatio(Math.max(1.25, pr - .25)); resize(); } else if (bokeh.enabled) bokeh.enabled = false; } perfT = 0; perfN = 0; } }
+  // the room stands still most of the time, so its shadows are redrawn only while something moves (and a few times a second otherwise)
+  renderer.shadowMap.autoUpdate = false; const shKey = key.position.x + key.position.y * 7 + key.position.z * 13 + key.intensity + (lamp.visible ? lamp.intensity : 0) + R.reduce((a, r) => a + r.mesh.position.x + r.mesh.position.z, 0);
+  if (tweens.length || shKey !== lastSh || ++shadowTick >= 20) { lastSh = shKey; renderer.shadowMap.needsUpdate = true; shadowTick = 0; }
   for (let i = tweens.length - 1; i >= 0; i--) { const t = tweens[i], p = Math.min(1, (now - t.t0) / t.ms); t.fn(t.ease(p)); if (p >= 1) { tweens.splice(i, 1); t.res(); } }
   if (!camTween) { yaw += (tYaw - yaw) * Math.min(1, dt * 8); pitch += (tPitch - pitch) * Math.min(1, dt * 8); if (!down && Math.abs(tYaw) + Math.abs(tPitch) > 0 && phase === 'shelf' && false) {} }
   if (!camTween) zf += (tZf - zf) * Math.min(1, dt * 8);
