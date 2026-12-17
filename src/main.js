@@ -497,15 +497,23 @@ function knob(x, z) {
   const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.8, .35, 48), chrome); ring.position.y = .17; ring.castShadow = true; g.add(ring);
   const body = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.55, 1.5, 48), knobBlack); body.position.y = 1.05; body.castShadow = true; g.add(body);
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, .06, 48), new THREE.MeshPhysicalMaterial({color: '#1c1c20', metalness: 1, roughness: .32, roughnessMap: brushTex([1, 1], true)})); cap.position.y = 1.82; g.add(cap);
-  const mark = new THREE.Mesh(new THREE.BoxGeometry(.12, .05, .75), new THREE.MeshBasicMaterial({color: '#f2f2f2'})); mark.position.set(0, 1.86, .75); g.add(mark);
+  const mark = new THREE.Mesh(new THREE.BoxGeometry(.12, .05, .75), new THREE.MeshStandardMaterial({color: '#d9d4ca', roughness: .5})); mark.position.set(0, 1.86, .75); g.add(mark);
   return g;
 }
 const speedKnob = knob(19.6, 5.6), volKnob = knob(19.6, 11.6); volKnob.rotation.y = -.6;
-function mark(text, x, z, w = 3.2) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), (t => new THREE.MeshStandardMaterial({map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: .35, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2}))(tex(lblCanvas(text)))); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.06, z); TT.add(m); return m; }
+function mark(text, x, z, w = 3.2) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), (t => new THREE.MeshStandardMaterial({map: t, emissiveMap: t, color: '#d9d4ca', emissive: '#000000', emissiveIntensity: 0, roughness: .6, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2}))(tex(lblCanvas(text)))); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.06, z); TT.add(m); return m; }
 mark('VOLUME', 19.6, 14.35); mark('33', 17.0, 8.3, 2.7); mark('45', 22.2, 8.3, 2.7);   // printed in front of each knob, where you can read them
 const btn = new THREE.Object3D(), BTN_Y = 0;          // kept for older code paths; the knob is the control now
 const spd = {'33': {key: new THREE.Object3D(), lamp: {material: {}}}, '45': {key: new THREE.Object3D(), lamp: {material: {}}}};
 const hits = [];                                     // the speed knob only shows the speed; the needle starts and stops the platter
+// a small flush push button in the front-left corner, like the function button on a real deck: it opens the settings
+const setBtn = new THREE.Group(); setBtn.position.set(-20.2, 7.05, 15.2); TT.add(setBtn);
+{ const bez = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.1, .16, 40), new THREE.MeshPhysicalMaterial({color: '#0a0a0c', roughness: .45, metalness: .3})); bez.position.y = .08; setBtn.add(bez);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(.78, .8, .34, 40), new THREE.MeshPhysicalMaterial({color: '#1d1d21', metalness: 1, roughness: .3, roughnessMap: brushTex([1, 1], true)})); cap.position.y = .22; setBtn.add(cap); setBtn.userData.cap = cap;
+  const dot = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .02, 12), new THREE.MeshStandardMaterial({color: '#bdb8ae', roughness: .6})); dot.position.y = .4; cap.add(dot); dot.position.y = .18; }
+const setHit = hitBox(4.2, 3, 4.2, -20.2, 8, 15.2, 'settings');
+let setT = 0;
+function settingsTap() { const now = performance.now(); if (now - setT < 450) return; setT = now; const c = setBtn.userData.cap; press(c, .22, .14); const f = window.recordRoom && window.recordRoom.openSettings; if (typeof f === 'function') f(); }
 const led2 = {material: {}};
 // 45 adapter in its well
 ttm(new THREE.CylinderGeometry(1.9, 1.9, .9, 48), alu, -19.4, 7.45, -14.2);
@@ -749,7 +757,7 @@ const VIEWS = {
 };
 let viewName = 'shelf', cs = VIEWS.shelf(), yaw = 0, pitch = 0, tYaw = 0, tPitch = 0, zf = 1, tZf = 1;
 function resize() {
-  const g = document.getElementById('gl'), w = (g && g.clientWidth) || innerWidth, h = (g && g.clientHeight) || innerHeight; renderer.setSize(w, h, false);   // the canvas fills the whole screen, under the home bar too composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); film.uniforms.px.value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio())); camera.aspect = w / h; camera.updateProjectionMatrix();
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); film.uniforms.px.value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio())); camera.aspect = w / h; camera.updateProjectionMatrix();
   if (!camTween) cs = VIEWS[viewName]();
 }
 addEventListener('resize', resize);
@@ -762,7 +770,7 @@ function applyCam() {
 }
 
 /* ---------- tweens ---------- */
-const io = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const io = t => t * t * t * (t * (6 * t - 15) + 10);   // smootherstep: starts and stops with no jolt in speed or acceleration
 const out = t => 1 - Math.pow(1 - t, 3);
 const inn = t => t * t * t;
 const tweens = []; let camTween = false, viewTok = 0;
@@ -1104,7 +1112,7 @@ const cvs = $('gl');
 let lastHit = null;
 function pick(e) {
   const rc = cvs.getBoundingClientRect(); ptr.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(ptr, camera);
-  const targets = phase === 'shelf' ? R.map(r => r.mesh) : phase === 'sleeve' ? [cur.mesh] : [armHit, ...hits, discM, ...(cur && cur.onEasel ? [cur.mesh] : [])];
+  const targets = [setHit, ...(phase === 'shelf' ? R.map(r => r.mesh) : phase === 'sleeve' ? [cur.mesh] : [armHit, ...hits, discM, ...(cur && cur.onEasel ? [cur.mesh] : [])])];
   const hit = ray.intersectObjects(targets, false)[0]; lastHit = hit; return hit && hit.object;
 }
 cvs.addEventListener('pointerdown', e => {
@@ -1172,6 +1180,7 @@ cvs.addEventListener('pointerup', e => {
   if (d && d.arm && armDrag) { armDrop(); return; }
   if (!d || d.moved || performance.now() - d.t > 600) return;
   const o = pick(e);
+  if (o === setHit) { settingsTap(); return; }
   if (phase === 'shelf') { if (!busy) shelfTap(e, o); return; }
   // looking at the back of the easel sleeve: a song moves the needle there, anything else steps back out, even mid-move
   if (viewName === 'easel' && cur && phase !== 'sleeve') {
@@ -1200,7 +1209,7 @@ $('sp').onclick = e => { e.preventDefault(); sp.signIn(); };
 addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (phase !== 'shelf') putBack(); else if (zoomHalf !== null) zoomOut(); });
 
 /* ---------- loop ---------- */
-let last = performance.now();
+let last = performance.now(), focusD = -1;
 function frame(now) {
   const realDt = Math.min(1, (now - last) / 1000), dt = Math.min(.05, realDt); last = now;
   for (let i = tweens.length - 1; i >= 0; i--) { const t = tweens[i], p = Math.min(1, (now - t.t0) / t.ms); t.fn(t.ease(p)); if (p >= 1) { tweens.splice(i, 1); t.res(); } }
@@ -1215,7 +1224,9 @@ function frame(now) {
   if (phase === 'ready' && !busy && cur) { const tgt = armPlay(cur); armTheta += (tgt - armTheta) * Math.min(1, dt * .9);   // a skip glides over a few seconds
     if (!cueUp) armUp = ARM_DOWN + (playing ? .015 * Math.sin(ang) + .015 : 0); applyArm(); }
   applyCam();
-  bokeh.uniforms.focus.value = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz));   // shelf shots focus on the spines film.uniforms.t.value = (now % 10000) / 1000;
+  // focus pulls smoothly like a real lens instead of snapping when the shot changes; shelf shots focus on the spines
+  const fT = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz)); focusD = focusD < 0 ? fT : focusD + (fT - focusD) * Math.min(1, dt * 3.5); bokeh.uniforms.focus.value = focusD;
+  film.uniforms.t.value = (now % 10000) / 1000;
   composer.render(); requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
@@ -1229,25 +1240,39 @@ function captureRoom() {
   const hide = [lid, discG], was = hide.map(o => o.visible); hide.forEach(o => { o.visible = false; }); const oe = scene.environment;
   cc.update(renderer, scene); hide.forEach((o, i) => { o.visible = was[i]; });
   const pm = new THREE.PMREMGenerator(renderer), env = pm.fromCubemap(rt.texture).texture; pm.dispose(); rt.dispose();
-  if (roomEnv) roomEnv.dispose(); roomEnv = env;
+  if (roomEnv) roomEnv.dispose(); roomEnv = env; shadowAll();
   scene.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m && m.isMeshPhysicalMaterial && (m.clearcoat > 0 || m.transmission > 0)) { m.envMap = env; m.needsUpdate = true; } });
 }
 setTimeout(captureRoom, 1200); setTimeout(captureRoom, 6000);   // again once the covers have loaded onto the spines
-// lighting mocks for Leo to choose from (test hook only; the page itself keeps the current setup)
-const lamp = new THREE.PointLight('#ffb36b', 0, 0, 2); lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.radius = 8; lamp.shadow.bias = -.002; lamp.visible = false; scene.add(lamp);
+// lighting: a per-device choice in settings (window.recordRoom.setLighting). Daylight is the default.
+const lamp = new THREE.PointLight('#ffb36b', 0, 0, 2); lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.radius = 8; lamp.shadow.bias = -.002; lamp.shadow.normalBias = .4; lamp.shadow.camera.near = 2; lamp.shadow.camera.far = 600; lamp.visible = false; scene.add(lamp);
 const LIGHTS = {
-  now: {},
-  window: {key: ['#fff3e6', 1.7, [-150, 150, 260], 16], hemi: ['#d4dae4', '#5a4332', .55], fill: ['#dfe6f0', .5], spot: 0, exp: .95, env: .6},
-  lamp: {key: ['#9fb2d6', .18, [-170, 150, 170], 10], hemi: ['#55607a', '#3a2516', .12], fill: ['#7d8db0', .1], spot: 0, lamp: [95, 120, 95, 90000], exp: .8, env: .25, vig: .5},
-  sun: {key: ['#ffcf98', 2.7, [-220, 140, 210], 2.5], hemi: ['#b9c7e0', '#5a3a24', .28], fill: ['#a9bee0', .28], spot: 0, exp: .8, env: .45}};
+  daylight: {name: 'Daylight', key: ['#fff3e6', 1.7, [-150, 150, 260], 16], hemi: ['#d4dae4', '#5a4332', .55], fill: ['#dfe6f0', .5], spot: 0, exp: .95, env: .6},
+  evening: {name: 'Evening lamp', key: ['#9fb2d6', .18, [-170, 150, 170], 10], hemi: ['#55607a', '#3a2516', .12], fill: ['#7d8db0', .1], spot: 0, lamp: [95, 120, 95, 90000], exp: .8, env: .25, vig: .5},
+  sun: {name: 'Afternoon sun', key: ['#ffcf98', 2.7, [-220, 140, 210], 2.5], hemi: ['#b9c7e0', '#5a3a24', .28], fill: ['#a9bee0', .28], spot: 0, exp: .8, env: .45},
+  studio: {name: 'Studio'}};
 const L0 = {key: [key.color.getHexString(), key.intensity, key.position.toArray(), key.shadow.radius], hemi: [hemi.color.getHexString(), hemi.groundColor.getHexString(), hemi.intensity], fill: [fill.color.getHexString(), fill.intensity], spot: spot.intensity, exp: renderer.toneMappingExposure, env: scene.environmentIntensity, vig: film.uniforms.v.value};
-function lightPreset(n) { const P = {...L0, lamp: null, ...LIGHTS[n]}, c = v => '#' + String(v).replace('#', '');
+// every solid thing in the room casts and catches shadows (glass and flat printed marks only catch them)
+function shadowAll() { scene.traverse(o => { if (!o.isMesh) return; const m = [].concat(o.material)[0]; if (!m || m.isMeshBasicMaterial || (m.transparent && m.opacity === 0)) return;
+  const flat = o.geometry.type === 'PlaneGeometry' || o.geometry.type === 'CircleGeometry';
+  o.receiveShadow = true; if (!flat && !(m.transmission > 0) && o !== wall) o.castShadow = true; }); }
+// fit the sun's shadow box to the whole room as seen from wherever the light is, so no shadow is ever cut off or misplaced
+const ROOM_BOX = new THREE.Box3(new THREE.Vector3(-115, -72, -25), new THREE.Vector3(115, 140, 85));
+function fitShadow() { key.target.updateMatrixWorld(); key.updateMatrixWorld(); key.shadow.updateMatrices(key); const sc = key.shadow.camera, inv = sc.matrixWorldInverse, b = new THREE.Box3(), v = new THREE.Vector3();
+  for (let k = 0; k < 8; k++) { v.set(k & 1 ? ROOM_BOX.max.x : ROOM_BOX.min.x, k & 2 ? ROOM_BOX.max.y : ROOM_BOX.min.y, k & 4 ? ROOM_BOX.max.z : ROOM_BOX.min.z).applyMatrix4(inv); b.expandByPoint(v); }
+  Object.assign(sc, {left: b.min.x - 2, right: b.max.x + 2, bottom: b.min.y - 2, top: b.max.y + 2, near: Math.max(1, -b.max.z - 5), far: -b.min.z + 5}); sc.updateProjectionMatrix(); key.shadow.needsUpdate = true; }
+let lightName = (() => { try { const n = localStorage.getItem('rr-lighting'); return LIGHTS[n] ? n : 'daylight'; } catch (e) { return 'daylight'; } })();
+function lightPreset(n, save) { if (!LIGHTS[n]) return; lightName = n; const P = {...L0, lamp: null, ...LIGHTS[n]}, c = v => '#' + String(v).replace('#', '');
   key.color.set(c(P.key[0])); key.intensity = P.key[1]; key.position.set(...P.key[2]); key.shadow.radius = P.key[3];
   hemi.color.set(c(P.hemi[0])); hemi.groundColor.set(c(P.hemi[1])); hemi.intensity = P.hemi[2]; fill.color.set(c(P.fill[0])); fill.intensity = P.fill[1];
   spot.intensity = P.spot; renderer.toneMappingExposure = P.exp; scene.environmentIntensity = P.env; film.uniforms.v.value = P.vig;
   if (P.lamp) { lamp.position.set(P.lamp[0], P.lamp[1], P.lamp[2]); lamp.intensity = P.lamp[3]; lamp.visible = true; } else lamp.visible = false;
-  captureRoom(); }
-window.__rr = {spine: i => { const r = R[i]; const v = r.mesh.localToWorld(new THREE.Vector3(0, r.size * .25, r.size / 2)); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, idx: id => R.findIndex(r => r.id === id), playRow: (side, k) => playTrack(cur, {side, k}), covers: () => R.filter(r => r.img).length, light: lightPreset, discTex: id => discCanvas(R.find(r => r.id === id), 0).toDataURL(), back: id => backCanvas(R.find(r => r.id === id)).toDataURL(), rowXY: i => { const r = cur, q = r.backRows[i], u = (q.x0 + q.x1) / 2, v = (q.y0 + q.y1) / 2; const pt = new THREE.Vector3(-r.th / 2, (.5 - v) * r.size, (u - .5) * r.size); r.mesh.localToWorld(pt); pt.project(camera); return [(pt.x + 1) / 2 * innerWidth, (1 - pt.y) / 2 * innerHeight]; }, curXY: () => { const v = cur.mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, curtains: () => curtains(), slow: k => { M = k; }, mats: () => ({acrylic, discM, sheenMat, renderer, discG, sheen, sheenB, scene}), armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, stylus: () => [cur && cur.k, cur && cur.ms, armTheta, stylusR(armTheta)], restXY: () => { const th = ARM_REST, v = new THREE.Vector3(PIV.x - (L - 3) * Math.cos(th), PIV.y + 3.4, PIV.z + (L - 3) * Math.sin(th)).add(TT.position); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, platterXY: f => { const R0 = 15.2 * (cur.z === 1 ? 1 : cur.z > .7 ? .83 : .58), rr = lerp(R0 * .93, Math.max(5.6, R0 * .44), f); const th = thetaFor(rr); const v = new THREE.Vector3(PIV.x - (L - 3) * Math.cos(th), PIV.y + 3.4, PIV.z + (L - 3) * Math.sin(th)).add(TT.position); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
+  fitShadow(); shadowAll();
+  if (save) try { localStorage.setItem('rr-lighting', n); } catch (e) {}
+  if (roomEnv) captureRoom(); }
+lightPreset(lightName);
+Object.assign(window.recordRoom, {setLighting: n => lightPreset(n, true), lighting: () => lightName, lightings: () => Object.entries(LIGHTS).map(([id, L]) => ({id, name: L.name}))});
+window.__rr = {spine: i => { const r = R[i]; const v = r.mesh.localToWorld(new THREE.Vector3(0, r.size * .25, r.size / 2)); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, idx: id => R.findIndex(r => r.id === id), playRow: (side, k) => playTrack(cur, {side, k}), covers: () => R.filter(r => r.img).length, light: lightPreset, discTex: id => discCanvas(R.find(r => r.id === id), 0).toDataURL(), back: id => backCanvas(R.find(r => r.id === id)).toDataURL(), rowXY: i => { const r = cur, q = r.backRows[i], u = (q.x0 + q.x1) / 2, v = (q.y0 + q.y1) / 2; const pt = new THREE.Vector3(-r.th / 2, (.5 - v) * r.size, (u - .5) * r.size); r.mesh.localToWorld(pt); pt.project(camera); return [(pt.x + 1) / 2 * innerWidth, (1 - pt.y) / 2 * innerHeight]; }, curXY: () => { const v = cur.mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, curtains: () => curtains(), slow: k => { M = k; }, mats: () => ({acrylic, discM, sheenMat, renderer, discG, sheen, sheenB, scene}), armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : kind === 'settings' ? setHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, stylus: () => [cur && cur.k, cur && cur.ms, armTheta, stylusR(armTheta)], restXY: () => { const th = ARM_REST, v = new THREE.Vector3(PIV.x - (L - 3) * Math.cos(th), PIV.y + 3.4, PIV.z + (L - 3) * Math.sin(th)).add(TT.position); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, platterXY: f => { const R0 = 15.2 * (cur.z === 1 ? 1 : cur.z > .7 ? .83 : .58), rr = lerp(R0 * .93, Math.max(5.6, R0 * .44), f); const th = thetaFor(rr); const v = new THREE.Vector3(PIV.x - (L - 3) * Math.cos(th), PIV.y + 3.4, PIV.z + (L - 3) * Math.sin(th)).add(TT.position); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
 // test hook: does the disc pass through a sleeve wall, or a moving sleeve through a shelved one?
 { const inv = new THREE.Matrix4(), q = new THREE.Vector3();
   const inside = (r, p, sh = .02) => { inv.copy(r.mesh.matrixWorld).invert(); q.copy(p).applyMatrix4(inv); return Math.abs(q.x) < r.th / 2 - sh && Math.abs(q.y) < r.size / 2 - sh && Math.abs(q.z) < r.size / 2 - sh; };

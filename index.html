@@ -59,6 +59,7 @@ button:focus-visible,label.b:focus-within{outline:3px solid #ffe27a;outline-offs
 @keyframes rrspin{to{transform:rotate(360deg)}}
 body:not(.ready) #menuBtn,body:not(.ready) #hint,body:not(.ready) #sp{visibility:hidden}
 body.idle #menuBtn{opacity:0!important}body.idle #hint,body.idle #sp{visibility:hidden}
+#menuBtn{display:none!important}   /* settings open from the button on the turntable */
 </style></head><body>
 <div id="load" role="status" aria-label="Loading"><div class="disc"></div></div>
 <canvas id="gl" aria-label="3D record room"></canvas>
