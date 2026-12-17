@@ -135,11 +135,12 @@ export async function play(al, ms) {
   await api('/me/player/play?device_id=' + dev, {method: 'PUT', body: JSON.stringify({context_uri: al.uri, offset: {position: i}, position_ms: Math.floor(pos)})});
 }
 export async function pause() { try { if (sdkPlayer) await sdkPlayer.pause(); else await api('/me/player/pause', {method: 'PUT'}); } catch (e) {} }
-// the current position in the album, or null if something else is playing
-export async function position(al) {
+// what Spotify is doing now: {ms, paused}, with ms null when another album is playing; null if unknown
+export async function state(al) {
   try {
-    if (sdkPlayer) { const s = await sdkPlayer.getCurrentState(); if (!s || !s.track_window.current_track) return null; return albumMs(al, s.track_window.current_track, s.position); }
+    if (sdkPlayer) { const s = await sdkPlayer.getCurrentState(); if (!s || !s.track_window.current_track) return null; return {ms: albumMs(al, s.track_window.current_track, s.position), paused: s.paused}; }
     const j = await api('/me/player'); if (!j || !j.item) return null;
-    return albumMs(al, j.item, j.progress_ms);
+    return {ms: albumMs(al, j.item, j.progress_ms), paused: !j.is_playing};
   } catch (e) { return null; }
 }
+export async function position(al) { const s = await state(al); return s ? s.ms : null; }

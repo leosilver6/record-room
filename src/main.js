@@ -483,7 +483,7 @@ async function setView(name, ms) {
 }
 
 /* ---------- music: Spotify when signed in, otherwise a silent clock so the arm still travels ---------- */
-let playing = false, note = '', seq = 0, lastPoll = 0;
+let playing = false, note = '', seq = 0, lastPoll = 0, lastCmd = 0, external = false;
 const FAKE = {split: 120000, total: 240000};       // two minutes a side when there is no album to go by
 const alOf = r => (r.al && r.al.tracks && r.al.tracks.length) ? r.al : FAKE;
 const sideStart = r => r.side ? alOf(r).split : 0;
@@ -493,27 +493,36 @@ function prefetch(r) { if (sp.signedIn() && !r.al) sp.album(r).then(al => { r.al
 async function startMusic(r) {
   const my = ++seq; note = '';
   if (!sp.signedIn()) return;                       // the Connect Spotify link is already on screen
+  if (external) { external = false; return; }       // Spotify itself started playing; the turntable is only following
   try {
     if (!r.al) r.al = await sp.album(r);
     if (my !== seq || !playing) return;
     if (!r.al) { note = 'This record is not on Spotify.'; ui(); return; }
     if (r.ms < sideStart(r) || r.ms >= sideEnd(r)) r.ms = sideStart(r);
-    await sp.play(r.al, r.ms);
+    lastCmd = performance.now(); await sp.play(r.al, r.ms);
   } catch (e) {
-    note = e.code === 'nodevice' ? 'Open the Spotify app on this device, then tap Play again.' : e.status === 403 ? 'Spotify playback needs a Premium account.' : 'Spotify did not start. Tap Play to try again.';
+    note = e.code === 'nodevice' ? 'Open the Spotify app on this device, then press START again.' : e.status === 403 ? 'Spotify playback needs a Premium account.' : 'Spotify did not start. Press START to try again.';
     ui();
   }
 }
 async function stopMusic(r) {
   seq++; playing = false;
+  if (external) { external = false; return; }       // already paused in Spotify
   if (!sp.signedIn() || !r || !r.al) return;
   const at = await sp.position(r.al); if (at !== null) r.ms = at;   // remember exactly where the needle was
-  sp.pause();
+  lastCmd = performance.now(); sp.pause();
 }
-// keep the local clock in step with what Spotify is actually playing
+// follow Spotify: its position moves the arm, and a pause, play or skip made in Spotify
+// (the app, the lock screen, Control Center) is mirrored on the turntable
 async function poll(r) {
   if (!r.al || !sp.signedIn()) return;
-  const at = await sp.position(r.al); if (at !== null && playing && cur === r) r.ms = at;
+  const s = await sp.state(r.al);
+  if (!s || s.ms === null || cur !== r || busy || phase !== 'ready' || cueUp) return;
+  if (performance.now() - lastCmd < 4000) { if (playing) r.ms = s.ms; return; }   // our own command may not have landed yet
+  r.ms = s.ms;
+  if (r.ms < sideStart(r) || r.ms >= sideEnd(r)) { flipSide(true); return; }   // skipped onto the other side
+  if (playing && s.paused) { external = true; motorOn = false; sync(); }
+  else if (!playing && !s.paused) { external = true; motorOn = true; sync(); }
 }
 
 /* ---------- state machine ---------- */
@@ -661,14 +670,14 @@ async function settle() {
   const a0 = ang, coast = spinV * .45; spinV = 0;
   await tw(900, p => { ang = a0 - coast * p; seat(); }, out);
 }
-async function flipSide() {
+async function flipSide(keep) {
   if (busy) return; busy = true; const r = cur; phase = 'flip'; cueUp = true; sync(); cueUp = false;
   await moveArm(ARM_REST, UP_REST);
   await settle();
   const c = discG.position.clone(), rx0 = flatRx(r), up = c.clone().setY(c.y + 16);
   await tw(700, p => discPose(new THREE.Vector3(c.x, lerp(c.y, up.y, p), c.z), rx0), out);
   await tw(1100, p => discPose(new THREE.Vector3(c.x, up.y + Math.sin(p * Math.PI) * 4, c.z + Math.sin(p * Math.PI) * 6), rx0 + Math.PI * p), io);
-  const rotNow = discM.rotation.y; r.side ^= 1; r.ms = sideStart(r); discOff = rotNow - sgn() * ang;
+  const rotNow = discM.rotation.y; r.side ^= 1; if (!keep || r.ms < sideStart(r) || r.ms >= sideEnd(r)) r.ms = sideStart(r);   // a skip keeps its place on the new side discOff = rotNow - sgn() * ang;
   await tw(950, p => discPose(new THREE.Vector3(c.x, lerp(up.y, c.y, p), c.z), flatRx(r)), t => io(t));
   seat();
   motorOn = true; sync();
@@ -780,7 +789,8 @@ function frame(now) {
   const w = rpm * Math.PI / 30; spinV += ((motorOn ? w : 0) - spinV) * Math.min(1, dt * (motorOn ? 1.6 : 1.1));
   if (spinV > 1e-3) { ang -= spinV * dt; if (phase === 'loaded' || phase === 'ready') seat(); }
   platter.rotation.y = mat.rotation.y = ang;
-  if (playing && cur) { cur.ms += realDt * 1000; if (now - lastPoll > 2500) { lastPoll = now; poll(cur); } }
+  if (playing && cur) cur.ms += realDt * 1000;
+  if (cur && phase === 'ready' && sp.signedIn() && now - lastPoll > (playing ? 2500 : 4000)) { lastPoll = now; poll(cur); }
   if (phase === 'ready' && playing && !busy && cur && cur.ms >= sideEnd(cur)) flipSide();
   headMat.emissiveIntensity = phase === 'loaded' && !busy ? .6 + .5 * Math.sin(now / 260) : 0;
   if (phase === 'ready' && !busy && cur) { armTheta = armPlay(cur); if (!cueUp) armUp = playing ? .03 * Math.sin(ang) + .03 : 0; applyArm(); }
