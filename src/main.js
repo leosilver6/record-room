@@ -3,7 +3,6 @@ import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeomet
 import {EXRLoader} from 'three/examples/jsm/loaders/EXRLoader.js';
 import {EffectComposer} from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js';
-import {BokehPass} from 'three/examples/jsm/postprocessing/BokehPass.js';
 import {ShaderPass} from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js';
 import HDRI from '@pmndrs/assets/hdri/apartment.exr.js';
@@ -18,7 +17,7 @@ const R = D.map(([id,t,a,bg,fg,p,z,g,x],i) => ({id,t,a,bg,fg,p,z,g,x,i,k:0,n:P[i
 
 /* ---------- renderer, scene, light ---------- */
 const renderer = new THREE.WebGLRenderer({canvas: $('gl'), antialias: true});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 3));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -38,8 +37,7 @@ scene.environmentIntensity = .5; scene.environmentRotation = new THREE.Euler(0, 
 const camera = new THREE.PerspectiveCamera(40, 1, 1, 900);
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: 4}));
 composer.addPass(new RenderPass(scene, camera));
-const bokeh = new BokehPass(scene, camera, {focus: 150, aperture: .00009, maxblur: .006}); composer.addPass(bokeh);
-const film = new ShaderPass({uniforms: {tDiffuse: {value: null}, t: {value: 0}, v: {value: .34}, g: {value: .016}},
+const film = new ShaderPass({uniforms: {tDiffuse: {value: null}, t: {value: 0}, v: {value: .3}, g: {value: 0}},
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float t, v, g; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + t) * 43758.5453); }
@@ -58,7 +56,8 @@ scene.add(new THREE.HemisphereLight('#aab4d8', '#3a2a20', .12));
 const spot = new THREE.SpotLight('#ffe2b8', 16000, 420, .5, .85, 1.6); spot.position.set(-30, 230, 150); spot.target.position.set(0, 60, 0); scene.add(spot, spot.target);
 
 /* ---------- procedural textures ---------- */
-function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+const TEX_K = 2;
+function canvas(w, h) { const c = document.createElement('canvas'); c.width = w * TEX_K; c.height = h * TEX_K; c.getContext('2d').scale(TEX_K, TEX_K); return c; }
 function tex(c, rep, srgb = true) {
   const t = new THREE.CanvasTexture(c); t.anisotropy = maxAniso;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -740,7 +739,7 @@ function frame(now) {
   headMat.emissiveIntensity = phase === 'loaded' && !busy ? .6 + .5 * Math.sin(now / 260) : 0;
   if (phase === 'ready' && !busy && cur) { armTheta = armPlay(cur); if (!cueUp) armUp = playing ? .03 * Math.sin(ang) + .03 : 0; applyArm(); }
   applyCam();
-  bokeh.uniforms.focus.value = camera.position.distanceTo(new THREE.Vector3(cs.lx, cs.ly, cs.lz)); film.uniforms.t.value = (now % 10000) / 1000;
+  film.uniforms.t.value = (now % 10000) / 1000;
   composer.render(); requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
