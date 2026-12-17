@@ -454,7 +454,20 @@ function refreshCover(r) {
   const m = r.mesh.material[0]; m.map.dispose(); m.map = tex(frontCanvas(r)); m.needsUpdate = true;
 }
 // real covers bundled with the page (covers/<id>.jpg); a photo the user picked still wins
-function loadCovers() { R.forEach(r => cover(r).then(im => { if (im) { r.img = im; refreshCover(r); } })); }
+function loadCovers() {
+  const one = r => cover(r).then(im => { if (im) { r.img = im; refreshCover(r); } }).catch(() => {});
+  const late = new Promise(res => setTimeout(res, 9000));   // a slow lookup for an added record never holds the room back for long
+  return Promise.race([Promise.all(R.map(one)), late]);
+}
+// the room stays behind the loading card until every cover, texture and shader is ready, so nothing appears half drawn
+async function reveal() {
+  try { await loadCovers(); } catch (e) {}
+  try { R.forEach(r => r.mesh.material.forEach(m => m.map && renderer.initTexture(m.map))); } catch (e) {}
+  try { if (renderer.compileAsync) await renderer.compileAsync(scene, camera); } catch (e) {}
+  await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(res))));
+  const l = $('load'); if (l) l.remove();
+  document.body.classList.add('ready');
+}
 // gravity: the records lean left as one stack, the first against the side wall and each resting face to face on the one before it
 const LEAN = .2;
 // 12 inch first, then 10 inch, then the 45; alphabetical by artist, then title, within each size
@@ -872,8 +885,8 @@ function frame(now) {
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
 initMenu();
-sp.handleRedirect().catch(e => e.message).then(msg => { sp.warmUp(); loadCovers(); ui(); if (msg) $('hint').textContent = msg; });
-window.__rr = {spine: i => { const r = R[i]; const v = r.mesh.localToWorld(new THREE.Vector3(0, r.size * .25, r.size / 2)); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, idx: id => R.findIndex(r => r.id === id), armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
+sp.handleRedirect().catch(e => e.message).then(msg => { sp.warmUp(); reveal(); ui(); if (msg) $('hint').textContent = msg; });
+window.__rr = {spine: i => { const r = R[i]; const v = r.mesh.localToWorld(new THREE.Vector3(0, r.size * .25, r.size / 2)); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, idx: id => R.findIndex(r => r.id === id), covers: () => R.filter(r => r.img).length, armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
 // test hook: does the disc pass through a sleeve wall, or a moving sleeve through a shelved one?
 { const inv = new THREE.Matrix4(), q = new THREE.Vector3();
   const inside = (r, p, sh = .02) => { inv.copy(r.mesh.matrixWorld).invert(); q.copy(p).applyMatrix4(inv); return Math.abs(q.x) < r.th / 2 - sh && Math.abs(q.y) < r.size / 2 - sh && Math.abs(q.z) < r.size / 2 - sh; };
