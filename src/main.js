@@ -95,7 +95,7 @@ function boardTex(base, dark) {
       x.strokeStyle = dark + (.1 + rnd() * .16) + ')'; x.lineWidth = .8 + rnd() * 1.8; x.beginPath(); x.ellipse(cx + (rnd() - .5) * 8, cy + j * 2, rw, rh, 0, Math.PI * 1.08, Math.PI * 1.92); x.stroke(); }
   }
   for (let i = 0; i < 2600; i++) { x.fillStyle = dark + (.08 + rnd() * .18) + ')'; x.fillRect(rnd() * W, rnd() * H, 3 + rnd() * 9, .8); }
-  return tex(c);
+  { const t = tex(c); t.userData.wood = 'b'; return t; }
 }
 function woodTex(base, dark, rep, horiz) {
   const c = canvas(1024, 1024), x = c.getContext('2d');
@@ -114,7 +114,7 @@ function woodTex(base, dark, rep, horiz) {
   for (let i = 0; i < 2600; i++) { x.fillStyle = dark + (.08 + rnd() * .18) + ')'; x.fillRect(rnd() * 1024, rnd() * 1024, .8, 3 + rnd() * 9); }
   const t = tex(c, rep);
   if (horiz) { t.center.set(.5, .5); t.rotation = Math.PI / 2; }
-  return t;
+  t.userData.wood = horiz ? 'h' : 'v'; return t;
 }
 function wallTex() {
   const c = canvas(512, 512), x = c.getContext('2d');
@@ -508,12 +508,12 @@ mark('VOLUME', 19.6, 14.35); mark('33', 17.0, 8.3, 2.7); mark('45', 22.2, 8.3, 2
 const btn = new THREE.Object3D(), BTN_Y = 0;          // kept for older code paths; the knob is the control now
 const spd = {'33': {key: new THREE.Object3D(), lamp: {material: {}}}, '45': {key: new THREE.Object3D(), lamp: {material: {}}}};
 const hits = [];                                     // the speed knob only shows the speed; the needle starts and stops the platter
-// a small flush push button in the front-left corner, like the function button on a real deck: it opens the settings
-const setBtn = new THREE.Group(); setBtn.position.set(-20.2, 7.05, 15.2); TT.add(setBtn);
+// a small push button on the front of the left speaker, like the button on powered speakers: it opens the settings
+const setBtn = new THREE.Group(); setBtn.position.set(-34.5, 2.55, -3 + 19 / 2); setBtn.rotation.x = Math.PI / 2; TT.add(setBtn);   // front of the left speaker, below the grille
 { const bez = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.1, .16, 40), new THREE.MeshPhysicalMaterial({color: '#0a0a0c', roughness: .45, metalness: .3})); bez.position.y = .08; setBtn.add(bez);
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(.78, .8, .34, 40), new THREE.MeshPhysicalMaterial({color: '#1d1d21', metalness: 1, roughness: .3, roughnessMap: brushTex([1, 1], true)})); cap.position.y = .22; setBtn.add(cap); setBtn.userData.cap = cap;
   const dot = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .02, 12), new THREE.MeshStandardMaterial({color: '#bdb8ae', roughness: .6})); dot.position.y = .4; cap.add(dot); dot.position.y = .18; }
-const setHit = hitBox(4.2, 3, 4.2, -20.2, 8, 15.2, 'settings');
+const setHit = hitBox(4.5, 3.6, 3, -34.5, 2.55, 7.2, 'settings');
 let setT = 0;
 function settingsTap() { const now = performance.now(); if (now - setT < 450) return; setT = now; const c = setBtn.userData.cap; press(c, .22, .14); const f = window.recordRoom && window.recordRoom.openSettings; if (typeof f === 'function') f(); }
 const led2 = {material: {}};
@@ -579,7 +579,8 @@ armHit.userData.kind = 'arm';
   for (const sx of [-1, 1]) {
     const sp = new THREE.Group(); sp.position.set(sx * 34.5, 0, -3); TT.add(sp);
     const body = new THREE.Mesh(new RoundedBoxGeometry(SW, SH, SD, 4, .35), cab); body.position.y = SH / 2 + .6; body.castShadow = body.receiveShadow = true; sp.add(body);
-    const grille = new THREE.Mesh(new RoundedBoxGeometry(SW - 1.4, SH - 1.4, .6, 3, .2), cloth); grille.position.set(0, SH / 2 + .6, SD / 2 - .05); grille.castShadow = true; sp.add(grille);
+    const gB = sx < 0 ? 3.4 : 0;   // the left (powered) speaker keeps a strip of walnut below its grille for its button
+    const grille = new THREE.Mesh(new RoundedBoxGeometry(SW - 1.4, SH - 1.4 - gB, .6, 3, .2), cloth); grille.position.set(0, SH / 2 + .6 + gB / 2, SD / 2 - .05); grille.castShadow = true; sp.add(grille);
     for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const ft = new THREE.Mesh(new THREE.CylinderGeometry(.8, .9, .6, 20), rubber); ft.position.set(fx * (SW / 2 - 1.5), .3, fz * (SD / 2 - 1.5)); sp.add(ft); }
   } }
 // a black wire easel on the right speaker; the sleeve of whatever is playing stands on it
@@ -684,7 +685,12 @@ function loadCovers() {
 async function reveal() {
   try { await loadCovers(); } catch (e) {}
   try { R.forEach(r => r.mesh.material.forEach(m => m.map && renderer.initTexture(m.map))); } catch (e) {}
-  try { if (renderer.compileAsync) await renderer.compileAsync(scene, camera); } catch (e) {}
+  try { R.filter(r => r.face).forEach(prepDisc); } catch (e) {}
+  try { captureRoom(); } catch (e) {}
+  const dv = discG.visible; try { if (!cur) { const f = R.find(r => r.face) || R[0]; setDisc(f); } discG.visible = true; } catch (e) {}
+  try { if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera); } catch (e) {}
+  discG.visible = dv;
+  try { renderer.shadowMap.needsUpdate = true; composer.render(); } catch (e) {}
   await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(res))));
   const l = $('load'); if (l) l.remove();
   document.body.classList.add('ready');
@@ -737,10 +743,18 @@ const sheenMat = new THREE.MeshBasicMaterial({map: sheenTex(), transparent: true
 const sheen = new THREE.Mesh(new THREE.CircleGeometry(15.15, 96), sheenMat); sheen.rotation.x = -Math.PI / 2; sheen.position.y = .17; discG.add(sheen);
 const sheenB = sheen.clone(); sheenB.rotation.x = Math.PI / 2; sheenB.position.y = -.17; discG.add(sheenB);
 let roomEnv = null;
+const discPrep = new Map();
+function discMats(r) { const mk = side => new THREE.MeshPhysicalMaterial({map: tex(discCanvas(r, side)), roughness: .32, metalness: .05, clearcoat: .8, clearcoatRoughness: .1, envMap: roomEnv || null, envMapIntensity: 1}); const m = [mk(0), mk(1)]; try { m.forEach(x => renderer.initTexture(x.map)); } catch (e) {} return m; }
+function dropMats(m) { for (const x of m) { const im = x.map.image; x.map.dispose(); x.dispose(); if (im && im.width) im.width = im.height = 0; } }
+function prepDisc(r) { if (!r || discPrep.has(r.id) || discM.userData.id === r.id) return;
+  if (!r.face) for (const [k, m] of [...discPrep]) { const o = R.find(x => x.id === k); if (!o || !o.face) { dropMats(m); discPrep.delete(k); } }   // one waiting record at a time, plus the favorites
+  discPrep.set(r.id, discMats(r)); }
 function setDisc(r) {
-  const mk = side => new THREE.MeshPhysicalMaterial({map: tex(discCanvas(r, side)), roughness: .32, metalness: .05, clearcoat: .8, clearcoatRoughness: .1, envMap: roomEnv || null, envMapIntensity: 1});
-  for (const m of discM.material.slice ? discM.material.slice(1) : []) { m.map.dispose(); m.dispose(); }
-  vinylSide.color.set(VINYL[r.id] || '#050506'); discM.material = [vinylSide, mk(0), mk(1)];
+  const was = discM.userData.id, old = discM.material.slice ? discM.material.slice(1) : [];
+  if (was !== r.id) { const o = R.find(x => x.id === was); if (o && o.face && old.length && !discPrep.has(was)) discPrep.set(was, old); else if (old.length) dropMats(old); }
+  let m = was === r.id && old.length ? old : discPrep.get(r.id); discPrep.delete(r.id); if (!m) m = discMats(r);
+  for (const x of m) if (roomEnv && x.envMap !== roomEnv) x.envMap = roomEnv;
+  discM.userData.id = r.id; vinylSide.color.set(VINYL[r.id] || '#050506'); discM.material = [vinylSide, ...m];
   const k = r.z === 1 ? 1 : r.z > .7 ? .83 : .58; discM.scale.set(k, 1, k); sheen.scale.set(k, k, 1); sheenB.scale.set(k, k, 1);
 }
 
@@ -1147,7 +1161,7 @@ function showCap(r) { const c = $('cap'); if (!c) return; if (r) { c.firstChild.
 // slide it straight forward out of the stack, parallel to its neighbours and the side walls, so it never cuts into anything
 function liftTo(r, up) { const p0 = r.mesh.position.clone(), x1 = r.home.x, y1 = r.home.y, z1 = r.home.z + (up ? 6 : 0), tok = r.liftTok = (r.liftTok || 0) + 1;   // a newer lift or drop always wins, so a fast swipe never leaves one sticking out
   return tw(up ? 380 : 300, p => { if (tok !== r.liftTok) return; r.mesh.position.set(lerp(p0.x, x1, p), lerp(p0.y, y1, p), lerp(p0.z, z1, p)); }, out); }
-function liftRec(r) { if (lifted && lifted !== r) liftTo(lifted, false); lifted = r; liftTo(r, true); showCap(r); ui(); }
+function liftRec(r) { if (lifted && lifted !== r) liftTo(lifted, false); lifted = r; liftTo(r, true); showCap(r); ui(); setTimeout(() => { if (lifted === r && !cur) prepDisc(r); }, 480); }   // drawn while it rests lifted, so the pull itself never stutters
 function lower() { if (lifted) liftTo(lifted, false); lifted = null; showCap(null); }
 async function zoomTo() { if (busy) return; busy = true; zoomHalf = 0; ui(); await setView('shelfZ', 1100); busy = false; ui(); }
 async function zoomOut() { if (busy) return; busy = true; lower(); zoomHalf = null; ui(); await setView('shelf', 1000); busy = false; ui(); }
@@ -1221,10 +1235,11 @@ addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (phase !==
 
 /* ---------- loop ---------- */
 let last = performance.now(), focusD = -1;
-let perfT = 0, perfN = 0, shadowTick = 0, lastSh = NaN;
+let perfT = 0, perfN = 0, shadowTick = 0, lastSh = NaN, slowQ = false;
 function frame(now) {
   const realDt = Math.min(1, (now - last) / 1000), dt = Math.min(.05, realDt); last = now;
-  if (!document.hidden && realDt < .5) { perfT += realDt; perfN++; if (perfT > 3) { const avg = perfT / perfN, pr = renderer.getPixelRatio(); if (avg > 1 / 40) { if (pr > 1.3) { renderer.setPixelRatio(Math.max(1.25, pr - .25)); resize(); } else if (bokeh.enabled) bokeh.enabled = false; } perfT = 0; perfN = 0; } }
+  if (!document.hidden && realDt < .5) { perfT += realDt; perfN++; if (perfT > 3) { const avg = perfT / perfN, pr = renderer.getPixelRatio(); if (avg > 1 / 40) slowQ = true; perfT = 0; perfN = 0; } }
+  if (slowQ && !tweens.length && !camTween && !busy) { slowQ = false; const pr = renderer.getPixelRatio(); if (pr > 1.3) { renderer.setPixelRatio(Math.max(1.25, pr - .25)); resize(); } else if (bokeh.enabled) bokeh.enabled = false; }
   // the room stands still most of the time, so its shadows are redrawn only while something moves (and a few times a second otherwise)
   renderer.shadowMap.autoUpdate = false; const shKey = key.position.x + key.position.y * 7 + key.position.z * 13 + key.intensity + (lamp.visible ? lamp.intensity : 0) + R.reduce((a, r) => a + r.mesh.position.x + r.mesh.position.z, 0);
   if (tweens.length || shKey !== lastSh || ++shadowTick >= 20) { lastSh = shKey; renderer.shadowMap.needsUpdate = true; shadowTick = 0; }
@@ -1259,7 +1274,6 @@ function captureRoom() {
   if (roomEnv) roomEnv.dispose(); roomEnv = env; shadowAll();
   scene.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m && m.isMeshPhysicalMaterial && (m.clearcoat > 0 || m.transmission > 0)) { m.envMap = env; m.needsUpdate = true; } });
 }
-setTimeout(captureRoom, 1200); setTimeout(captureRoom, 6000);   // again once the covers have loaded onto the spines
 // lighting: a per-device choice in settings (window.recordRoom.setLighting). Daylight is the default.
 const lamp = new THREE.PointLight('#ffb36b', 0, 0, 2); lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.radius = 8; lamp.shadow.bias = -.002; lamp.shadow.normalBias = .4; lamp.shadow.camera.near = 2; lamp.shadow.camera.far = 600; lamp.visible = false; scene.add(lamp);
 const LIGHTS = {
