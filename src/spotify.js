@@ -22,7 +22,7 @@ export async function signIn() {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   const state = b64url(crypto.getRandomValues(new Uint8Array(12)));
-  sessionStorage.setItem('rr-pkce', JSON.stringify({verifier, state}));
+  localStorage.setItem('rr-pkce', JSON.stringify({verifier, state}));   // localStorage survives the hop through the Spotify app on phones
   const q = new URLSearchParams({client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES, code_challenge_method: 'S256', code_challenge: challenge, state});
   location.assign('https://accounts.spotify.com/authorize?' + q);
 }
@@ -30,19 +30,22 @@ export function signOut() { tok = null; store.set('sp-token', null); }
 
 async function tokenRequest(params) {
   const r = await fetch('https://accounts.spotify.com/api/token', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams({client_id: CLIENT_ID, ...params})});
-  if (!r.ok) throw new Error('token ' + r.status);
+  if (!r.ok) { let d = ''; try { d = (await r.json()).error_description || ''; } catch (e) {} throw new Error('token ' + r.status + (d ? ': ' + d : '')); }
   const j = await r.json();
   tok = {access: j.access_token, refresh: j.refresh_token || (tok && tok.refresh), exp: Date.now() + (j.expires_in - 60) * 1000};
   store.set('sp-token', tok); return tok.access;
 }
 // finish the sign-in redirect, if this page load is one
+// returns null when fine, or a short reason the sign-in did not finish
 export async function handleRedirect() {
-  const p = new URLSearchParams(location.search), code = p.get('code');
-  if (!code && !p.get('error')) return;
-  const saved = JSON.parse(sessionStorage.getItem('rr-pkce') || 'null');
-  history.replaceState(null, '', REDIRECT);
-  if (code && saved && saved.state === p.get('state')) await tokenRequest({grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: saved.verifier});
-  sessionStorage.removeItem('rr-pkce');
+  const p = new URLSearchParams(location.search), code = p.get('code'), err = p.get('error');
+  if (!code && !err) return null;
+  const saved = JSON.parse(localStorage.getItem('rr-pkce') || 'null');
+  history.replaceState(null, '', REDIRECT); localStorage.removeItem('rr-pkce');
+  if (err) return 'Spotify said: ' + err.replace(/_/g, ' ') + '.';
+  if (!saved || saved.state !== p.get('state')) return 'Spotify sign-in lost its place. Tap Connect Spotify again.';
+  try { await tokenRequest({grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: saved.verifier}); return null; }
+  catch (e) { return 'Spotify sign-in failed (' + e.message + ').'; }
 }
 async function accessToken() {
   if (!signedIn()) return null;
