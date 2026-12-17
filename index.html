@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Record Room</title>
-<meta name="theme-color" content="#15121f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Record Room">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Record Room</title>
+<meta name="theme-color" content="#15121f">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="icon" href="./icon-180.png">
@@ -16,6 +16,10 @@ html,body{margin:0;height:100%;background:#15121f;overflow:hidden;font-family:ui
 h1{position:fixed;top:max(14px,env(safe-area-inset-top));left:0;right:0;margin:0;text-align:center;font-size:15px;letter-spacing:.02em;pointer-events:none;text-shadow:0 1px 6px #000}
 h1 small{display:block;font:500 11px system-ui;opacity:.75}
 #ui{position:fixed;left:0;right:0;bottom:max(18px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+#cap{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 40px);text-align:center;pointer-events:none;visibility:hidden;color:#fff;text-shadow:0 2px 10px #000,0 1px 3px #000}
+#cap.on{visibility:visible}
+#cap b{display:block;font:700 24px/1.2 Georgia,serif;padding:0 24px}
+#cap span{display:block;margin-top:4px;font:500 14px/1.3 system-ui,sans-serif;color:#e8e2d6}
 #hint{min-height:18px;font:500 13px/1.3 system-ui,sans-serif;letter-spacing:.01em;color:#f1ece4d9;text-shadow:0 1px 4px #000;padding:0 20px;text-align:center}
 #bar{display:flex;gap:8px;pointer-events:auto}
 button,label.b{font:500 13px system-ui,sans-serif;border:0;background:none;color:#f1ece4;padding:12px 14px;min-height:44px;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;text-shadow:0 1px 4px #000;opacity:.85}
@@ -25,12 +29,41 @@ button:disabled{opacity:.35}
 #ph{text-decoration:underline;text-underline-offset:3px}
 button:focus-visible,label.b:focus-within{outline:3px solid #ffe27a;outline-offset:2px}
 #vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 45%,#0000 55%,#0009 100%)}
+#hint:empty{display:none}
 #sp{pointer-events:auto;font:500 12px system-ui,sans-serif;color:#f1ece4;opacity:.7;text-decoration:underline;text-underline-offset:3px;text-shadow:0 1px 4px #000;padding:10px 14px;min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center}
 #sp[hidden]{display:none}
+#menuBtn{position:fixed;top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));width:44px;height:44px;border:0;border-radius:22px;background:#0000;color:#f1ece4;opacity:.55;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:5;filter:drop-shadow(0 1px 3px #000)}
+#menuBtn:hover,#menuBtn[aria-expanded=true]{opacity:.95}
+#menu{position:fixed;top:max(56px,calc(env(safe-area-inset-top) + 48px));left:max(8px,env(safe-area-inset-left));width:min(360px,calc(100vw - 16px));max-height:calc(100dvh - 80px);overflow:auto;z-index:5;background:#1b1720f2;color:#f1ece4;border:1px solid #ffffff1f;border-radius:14px;box-shadow:0 12px 40px #000a;font:400 14px/1.35 system-ui,sans-serif;padding:6px 14px 14px;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+#menu[hidden]{display:none}
+#menu .mh{display:flex;align-items:center;justify-content:space-between;padding:6px 0}
+#menu .mh b{font:700 17px Georgia,serif}
+#menu h2{font:600 11px system-ui;letter-spacing:.08em;text-transform:uppercase;color:#bfb6a8;margin:14px 0 6px}
+#menu .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#menu button{text-shadow:none;opacity:1;font:500 13px system-ui;color:#15121f;background:#e9e1d2;border:0;border-radius:8px;padding:0 12px;min-height:36px;cursor:pointer;white-space:nowrap}
+#menu button.x{background:none;color:#f1ece4;font-size:24px;min-width:44px;min-height:44px}
+#menu button.reset{margin-top:14px;width:100%;background:#3a3340;color:#f1ece4}
+#menu input[type=search],#menu select{font:14px system-ui;background:#2a2430;color:#f1ece4;border:1px solid #ffffff2a;border-radius:8px;min-height:36px;padding:0 8px;min-width:0}
+#menu input[type=search]{flex:1}
+#menu input[type=checkbox]{width:22px;height:22px;accent-color:#d9b44a}
+#menu .list{list-style:none;margin:8px 0 0;padding:0}
+#menu .list li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:7px 0;border-top:1px solid #ffffff14}
+#menu .list li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#menu .list small{color:#bfb6a8}
+#menu button.rm{background:none;color:#bfb6a8;min-width:36px;padding:0;font-size:15px}
+#menu button.rm:hover{color:#fff}
+#menu .note{color:#bfb6a8;margin:4px 0}
+#load{position:fixed;inset:0;z-index:60;background:#0d0c10;display:grid;place-items:center}
+#load .disc{width:72px;height:72px;border-radius:50%;box-shadow:0 0 0 1px #333;background:repeating-radial-gradient(circle,#2a2a2a 0 1px,#0e0e0e 1px 3px);position:relative;animation:rrspin 1.8s linear infinite}
+#load .disc::after{content:'';position:absolute;inset:22px;border-radius:50%;background:#efe3c8 radial-gradient(circle,#0d0c10 0 2px,transparent 2.5px);box-shadow:inset 0 0 0 2px #b4572a}
+@keyframes rrspin{to{transform:rotate(360deg)}}
+body:not(.ready) #menuBtn,body:not(.ready) #hint,body:not(.ready) #sp{visibility:hidden}
+body.idle #menuBtn{opacity:0!important}body.idle #hint,body.idle #sp{visibility:hidden}
 </style></head><body>
+<div id="load" role="status" aria-label="Loading"><div class="disc"></div></div>
 <canvas id="gl" aria-label="3D record room"></canvas>
 <div id="vig"></div>
-<h1>Record Room<small>28 records</small></h1>
+<div id="cap"><b></b><span></span></div>
 <div id="ui"><div id="hint" aria-live="polite"></div><a id="sp" href="#" hidden>Connect Spotify to hear the records</a></div>
 <script type="module" src="/src/main.js"></script>
 </body></html>

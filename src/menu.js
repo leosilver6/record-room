@@ -1,0 +1,86 @@
+// The small menu behind the three-line button in the top left corner:
+// the collection (remove a record, add one through Spotify search), Spotify sign-in, and keep-awake.
+import * as sp from './spotify.js';
+import {loadEdits, saveEdits, buildRecords, SIZES, favorites, saveFavorites} from './collection.js';
+
+const $ = (tag, attrs = {}, ...kids) => { const el = document.createElement(tag); for (const k in attrs) { if (k === 'on') for (const ev in attrs.on) el.addEventListener(ev, attrs.on[ev]); else if (k === 'class') el.className = attrs[k]; else el.setAttribute(k, attrs[k]); } for (const c of kids) el.append(c); return el; };
+export const awakeOn = () => localStorage.getItem('rr-awake') !== 'off';
+
+export function initMenu() {
+  const btn = $('button', {id: 'menuBtn', 'aria-label': 'Menu', 'aria-expanded': 'false'});
+  btn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+  const panel = $('div', {id: 'menu', role: 'dialog', 'aria-label': 'Settings', hidden: ''});
+  document.body.append(btn, panel);
+  let dirty = false;
+  const open = on => {
+    panel.hidden = !on; btn.setAttribute('aria-expanded', on); if (on) render();
+    if (!on && dirty) location.reload();             // the shelf is rebuilt with the new list
+  };
+  btn.addEventListener('click', e => { e.stopPropagation(); open(panel.hidden); });
+  panel.addEventListener('pointerdown', e => e.stopPropagation());
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) open(false); });
+
+  function render() {
+    const edits = loadEdits(), recs = buildRecords().map(([id, t, a]) => ({id, t, a}));
+    panel.replaceChildren(
+      $('div', {class: 'mh'}, $('b', {}, 'Record Room'), $('button', {class: 'x', 'aria-label': 'Close', on: {click: () => open(false)}}, '×')),
+      section('Spotify', sp.hasClientId() ? (sp.signedIn()
+        ? row($('span', {}, 'Connected'), $('button', {on: {click: () => { sp.signOut(); render(); }}}, 'Disconnect'))
+        : row($('span', {}, 'Not connected'), $('button', {on: {click: () => sp.signIn()}}, 'Connect'))) : $('span', {}, 'No Spotify app set up.')),
+      section('Display', row($('label', {for: 'awk'}, 'Keep the screen on while playing'),
+        Object.assign($('input', {type: 'checkbox', id: 'awk'}), {checked: awakeOn(), onchange: e => localStorage.setItem('rr-awake', e.target.checked ? 'on' : 'off')}))),
+      section('Favorites', $('p', {class: 'note'}, 'These two stand face-out on the ledge.'), ...favPickers(recs)),
+      section(`Collection (${recs.length})`, addBox(edits), recs.length ? $('p', {class: 'note'}, 'Changes appear on the shelf when you close this menu.') : '', $('ul', {class: 'list'}, ...recs.map(r => $('li', {},
+        $('span', {}, $('b', {}, r.t), ' ', $('small', {}, r.a)),
+        $('button', {class: 'rm', 'aria-label': 'Remove ' + r.t, title: 'Remove', on: {click: () => { remove(edits, r.id); }}}, '✕'))))),
+      (edits.removed.length || edits.added.length) ? $('button', {class: 'reset', on: {click: () => { saveEdits({removed: [], added: []}); dirty = true; render(); }}}, 'Restore the original 28 records') : ''
+    );
+  }
+  function favPickers(recs) {
+    const live = window.recordRoom, f = live ? live.favorites() : favorites();
+    return [0, 1].map(i => row($('label', {for: 'fav' + i}, i ? 'Right' : 'Left'),
+      Object.assign($('select', {id: 'fav' + i}, ...recs.map(r => { const o = $('option', {value: r.id}, r.t); if (r.id === f[i]) o.selected = true; return o; })),
+        {onchange: e => {
+          const g = f.slice(); g[i] = e.target.value; if (g[1 - i] === g[i]) g[1 - i] = f[i];   // picking the other favorite swaps them
+          if (!(live && live.setFavorites(g))) { saveFavorites(g); dirty = true; }       // moves on the ledge now, or after the menu closes
+          render();
+        }})));
+  }
+  function remove(edits, id) {
+    if (edits.added.some(a => a.id === id)) edits.added = edits.added.filter(a => a.id !== id); else edits.removed.push(id);
+    saveEdits(edits); dirty = true; render();
+  }
+  function addBox(edits) {
+    if (!sp.signedIn()) return $('p', {class: 'note'}, 'Connect Spotify to add records.');
+    const q = $('input', {type: 'search', placeholder: 'Album or artist', 'aria-label': 'Search Spotify albums'});
+    const size = $('select', {'aria-label': 'Record size'}, $('option', {value: '12'}, '12 inch'), $('option', {value: '10'}, '10 inch'), $('option', {value: '7'}, '7 inch single'));
+    const results = $('ul', {class: 'list'});
+    const go = async () => {
+      if (!q.value.trim()) return; results.replaceChildren($('li', {}, 'Searching…'));
+      let items = []; try { items = await sp.searchAlbums(q.value.trim()); } catch (e) {}
+      results.replaceChildren(...(items.length ? items : [null]).map(a => a ? $('li', {},
+        $('span', {}, $('b', {}, a.name), ' ', $('small', {}, a.artist)),
+        $('button', {on: {click: () => {
+          const id = 'sp_' + a.id;
+          if (!edits.added.some(x => x.id === id)) edits.added.push({id, t: a.name, a: a.artist, sp: a.id, z: SIZES[size.value]});
+          saveEdits(edits); dirty = true; render();
+        }}}, 'Add')) : $('li', {}, 'Nothing found.')));
+    };
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    return $('div', {class: 'add'}, row(q, size, $('button', {on: {click: go}}, 'Search')), results);
+  }
+  const section = (title, ...kids) => $('section', {}, $('h2', {}, title), ...kids);
+  const row = (...kids) => $('div', {class: 'row'}, ...kids);
+}
+
+// When the screen sits untouched for 3 seconds, the menu button, the song line and the Spotify link
+// disappear so only the room shows; any touch, mouse move or key brings them back.
+export function initIdle(ms = 3000) {
+  let t = 0;
+  const wake = () => {
+    document.body.classList.remove('idle'); clearTimeout(t);
+    t = setTimeout(() => { const m = document.getElementById('menu'); if (m && !m.hidden) return wake(); document.body.classList.add('idle'); }, ms);
+  };
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, wake, {passive: true});
+  wake();
+}

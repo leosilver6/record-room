@@ -1,11 +1,9 @@
 // Spotify sign-in (PKCE, so only the public client ID is needed), album lookup and playback.
-// Playback uses the Web Playback SDK where the browser supports it (desktop), and otherwise
-// plays on the Spotify app that is open on the same account (Spotify Connect), which is how
-// it works on a phone.
+// Playback always goes out of the Spotify app on the same account (Spotify Connect).
 import {SPOTIFY_IDS, SEARCH} from './data.js';
 
 const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || '';
-const SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state';
+const SCOPES = 'user-read-private user-read-playback-state user-modify-playback-state';
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');   // must match the Redirect URI in the Spotify dashboard exactly
 const API = 'https://api.spotify.com/v1';
 const store = {
@@ -60,11 +58,17 @@ async function api(path, opts = {}) {
   const text = await r.text(); return text ? JSON.parse(text) : null;
 }
 
+// album search for the menu's "add a record"
+export async function searchAlbums(q) {
+  const j = await api('/search?type=album&limit=10&q=' + encodeURIComponent(q));
+  return ((j && j.albums && j.albums.items) || []).filter(Boolean).map(a => ({id: a.id, name: a.name, artist: (a.artists || []).map(x => x.name).join(', ')}));
+}
+
 /* ---------- albums: cover image and the track list, split into two sides ---------- */
 const cache = store.get('sp-albums') || {};
 export const cachedAlbum = id => cache[id] || null;
 export async function album(rec) {
-  if (cache[rec.id] && cache[rec.id].v === 2) return cache[rec.id];
+  if (cache[rec.id] && cache[rec.id].v === 3) return cache[rec.id];
   let id = SPOTIFY_IDS[rec.id];
   if (!id) {
     const q = SEARCH[rec.id] || `album:${rec.t} artist:${rec.a}`;
@@ -75,13 +79,13 @@ export async function album(rec) {
   }
   const a = await api('/albums/' + id);
   const tracks = [];
-  for (let page = a.tracks; page; page = page.next ? await api(page.next.replace(API, '')) : null) tracks.push(...page.items.map(t => ({uri: t.uri, ms: t.duration_ms})));
+  for (let page = a.tracks; page; page = page.next ? await api(page.next.replace(API, '')) : null) tracks.push(...page.items.map(t => ({uri: t.uri, ms: t.duration_ms, name: t.name})));
   const total = tracks.reduce((s, t) => s + t.ms, 0);
   // side A ends at the track boundary nearest the halfway point
   let acc = 0, split = 0, best = Infinity;
   for (const t of tracks) { acc += t.ms; const d = Math.abs(acc - total / 2); if (d < best) { best = d; split = acc; } }
   const img = (a.images || []).slice().sort((x, y) => (y.width || 0) - (x.width || 0))[0];
-  cache[rec.id] = {v: 2, id, uri: a.uri, name: a.name, image: img && img.url, tracks, total, split};
+  cache[rec.id] = {v: 3, id, uri: a.uri, name: a.name, image: img && img.url, tracks, total, split};
   store.set('sp-albums', cache); return cache[rec.id];
 }
 // where a position in the whole album falls: which track and how far into it
@@ -97,33 +101,19 @@ function albumMs(al, track, pos) {
 }
 
 /* ---------- playback ---------- */
-let sdkPlayer = null, sdkDevice = null, sdkLoading = null;
-const sdkOk = () => !/iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-function loadSdk() {
-  if (sdkLoading) return sdkLoading;
-  sdkLoading = new Promise(res => {
-    if (!sdkOk()) return res(null);
-    window.onSpotifyWebPlaybackSDKReady = () => {
-      const p = new window.Spotify.Player({name: 'Record Room', getOAuthToken: cb => accessToken().then(cb), volume: .8});
-      p.addListener('ready', ({device_id}) => { sdkPlayer = p; sdkDevice = device_id; res(device_id); });
-      p.addListener('not_ready', () => { sdkDevice = null; });
-      for (const ev of ['initialization_error', 'authentication_error', 'account_error']) p.addListener(ev, () => res(null));
-      p.connect();
-    };
-    const s = document.createElement('script'); s.src = 'https://sdk.scdn.co/spotify-player.js'; s.onerror = () => res(null); document.head.appendChild(s);
-    setTimeout(() => res(null), 10000);
-  });
-  return sdkLoading;
-}
-export function warmUp() { if (signedIn()) loadSdk(); }
-// called inside a tap so that mobile browsers allow sound
-export function unlock() { if (sdkPlayer && sdkPlayer.activateElement) sdkPlayer.activateElement(); }
-
+// Music always plays out of the Spotify app (Spotify Connect), never inside the page, on every device.
+// Record Room picks the Spotify device on this phone, iPad or computer and sends it play, pause and seek.
+const kind = () => /iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) ? 'Tablet'
+  : /iPhone|iPod|Android/.test(navigator.userAgent) ? 'Smartphone' : 'Computer';
+export function warmUp() { if (signedIn()) enterApp(); }
+export function unlock() {}
 async function device() {
-  const d = await loadSdk(); if (d) return d;
   const j = await api('/me/player/devices');
-  const list = (j && j.devices) || [];
-  const pick = list.find(x => x.is_active) || list.find(x => x.type === 'Smartphone') || list[0];
+  const list = ((j && j.devices) || []).filter(x => !x.is_restricted);
+  const last = store.get('device');
+  const pick = list.find(x => x.type === kind() && x.id === last) || list.find(x => x.type === kind() && x.is_active)
+    || list.find(x => x.type === kind()) || list.find(x => x.is_active) || list.find(x => x.id === last) || list[0];
+  if (pick) store.set('device', pick.id);
   return pick ? pick.id : null;
 }
 
@@ -133,13 +123,33 @@ export async function play(al, ms) {
   if (!dev) throw Object.assign(new Error('no device'), {code: 'nodevice'});
   const {i, pos} = locate(al, ms);
   await api('/me/player/play?device_id=' + dev, {method: 'PUT', body: JSON.stringify({context_uri: al.uri, offset: {position: i}, position_ms: Math.floor(pos)})});
+  store.set('ours', al.uri);
 }
-export async function pause() { try { if (sdkPlayer) await sdkPlayer.pause(); else await api('/me/player/pause', {method: 'PUT'}); } catch (e) {} }
-// the current position in the album, or null if something else is playing
-export async function position(al) {
+export async function pause() { try { await api('/me/player/pause', {method: 'PUT'}); } catch (e) {} }
+// what Spotify is doing now: {ms, paused}, with ms null when another album is playing; null if unknown
+export async function state(al) {
   try {
-    if (sdkPlayer) { const s = await sdkPlayer.getCurrentState(); if (!s || !s.track_window.current_track) return null; return albumMs(al, s.track_window.current_track, s.position); }
     const j = await api('/me/player'); if (!j || !j.item) return null;
-    return albumMs(al, j.item, j.progress_ms);
+    return {ms: albumMs(al, j.item, j.progress_ms), paused: !j.is_playing};
   } catch (e) { return null; }
 }
+export async function position(al) { const s = await state(al); return s ? s.ms : null; }
+
+// Opening Record Room quiets whatever Spotify was already playing, so the room starts silent.
+// Music that Record Room itself started keeps going while the app is closed, and is left alone on return.
+let entering = null;
+export function enterApp() {
+  if (!signedIn() || entering) return entering;
+  entering = (async () => {
+    try {
+      const j = await api('/me/player');
+      if (j && j.is_playing) {
+        const ctx = j.context && j.context.uri;
+        if (!ctx || ctx !== store.get('ours')) await pause();
+      }
+    } catch (e) {}
+    entering = null;
+  })();
+  return entering;
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') enterApp(); });
