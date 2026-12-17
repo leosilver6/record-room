@@ -795,7 +795,7 @@ async function startMusic(r) {
     if (r.ms < sideStart(r) || r.ms >= sideEnd(r)) r.ms = sideStart(r);
     sentMs = r.ms; sentAt = performance.now(); lastCmd = Infinity; await sp.play(r.al, r.ms).finally(() => { lastCmd = performance.now(); });   // the grace period runs from when Spotify took the command
   } catch (e) {
-    note = e.code === 'nodevice' ? 'Open Spotify on this device, then turn the speed knob to start again.' : e.status === 403 ? 'Spotify playback needs a Premium account.' : 'Spotify did not start. Turn the speed knob to try again.';
+    note = e.code === 'nodevice' ? 'Open Spotify on this device, then lift the needle and set it down again.' : e.status === 403 ? 'Spotify playback needs a Premium account.' : 'Spotify did not start. Lift the needle and set it down to try again.';
     ui();
   }
 }
