@@ -1,18 +1,18 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Record Room">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Record Room</title>
-<meta name="theme-color" content="#15121f">
+<meta name="theme-color" content="#0b0907">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="icon" href="./icon-180.png">
 <style>
-html,body{margin:0;height:100%;background:#15121f;overflow:hidden;font-family:ui-rounded,system-ui,sans-serif;color:#f4ecdf;-webkit-tap-highlight-color:transparent}
-#gl{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block;cursor:default}
+html,body{margin:0;height:100%;background:#0b0907;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%;font-family:ui-rounded,system-ui,sans-serif;color:#f4ecdf;-webkit-tap-highlight-color:transparent}
+#gl{position:fixed;top:0;left:0;width:100vw;height:100vh;height:100lvh;touch-action:none;display:block;cursor:default}
 h1{position:fixed;top:max(14px,env(safe-area-inset-top));left:0;right:0;margin:0;text-align:center;font-size:15px;letter-spacing:.02em;pointer-events:none;text-shadow:0 1px 6px #000}
 h1 small{display:block;font:500 11px system-ui;opacity:.75}
 #ui{position:fixed;left:0;right:0;bottom:max(18px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
@@ -53,17 +53,26 @@ button:focus-visible,label.b:focus-within{outline:3px solid #ffe27a;outline-offs
 #menu button.rm{background:none;color:#bfb6a8;min-width:36px;padding:0;font-size:15px}
 #menu button.rm:hover{color:#fff}
 #menu .note{color:#bfb6a8;margin:4px 0}
-#load{position:fixed;inset:0;z-index:60;background:#0d0c10;display:grid;place-items:center}
+#load{position:fixed;inset:0;z-index:60;background:#0b0907;display:grid;place-items:center}
 #load .disc{width:72px;height:72px;border-radius:50%;box-shadow:0 0 0 1px #333;background:repeating-radial-gradient(circle,#2a2a2a 0 1px,#0e0e0e 1px 3px);position:relative;animation:rrspin 1.8s linear infinite}
 #load .disc::after{content:'';position:absolute;inset:22px;border-radius:50%;background:#efe3c8 radial-gradient(circle,#0d0c10 0 2px,transparent 2.5px);box-shadow:inset 0 0 0 2px #b4572a}
 @keyframes rrspin{to{transform:rotate(360deg)}}
 body:not(.ready) #menuBtn,body:not(.ready) #hint,body:not(.ready) #sp{visibility:hidden}
 body.idle #menuBtn{opacity:0!important}body.idle #hint,body.idle #sp{visibility:hidden}
+#menuBtn{display:none!important}   /* settings open from the button on the turntable */
 </style></head><body>
 <div id="load" role="status" aria-label="Loading"><div class="disc"></div></div>
 <canvas id="gl" aria-label="3D record room"></canvas>
 <div id="vig"></div>
 <div id="cap"><b></b><span></span></div>
 <div id="ui"><div id="hint" aria-live="polite"></div><a id="sp" href="#" hidden>Connect Spotify to hear the records</a></div>
+<script>
+// behave like an installed app: no pinch or double-tap zoom of the page, no long-press menus
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), {passive: false});
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !e.target.closest('#menu')) e.preventDefault(); }, {passive: false});
+let lastTouch = 0; document.addEventListener('touchend', e => { const t = Date.now(); if (t - lastTouch < 350 && !e.target.closest('#menu, button, a, input, select, label')) e.preventDefault(); lastTouch = t; }, {passive: false});
+document.addEventListener('contextmenu', e => e.preventDefault());
+if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+</script>
 <script type="module" src="/src/main.js"></script>
 </body></html>

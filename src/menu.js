@@ -17,6 +17,8 @@ export function initMenu() {
     if (!on && dirty) location.reload();             // the shelf is rebuilt with the new list
   };
   btn.addEventListener('click', e => { e.stopPropagation(); open(panel.hidden); });
+  // the settings button built into the turntable opens this menu
+  window.recordRoom = window.recordRoom || {}; window.recordRoom.openSettings = () => open(true);
   panel.addEventListener('pointerdown', e => e.stopPropagation());
   addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) open(false); });
 
@@ -28,13 +30,19 @@ export function initMenu() {
         ? row($('span', {}, 'Connected'), $('button', {on: {click: () => { sp.signOut(); render(); }}}, 'Disconnect'))
         : row($('span', {}, 'Not connected'), $('button', {on: {click: () => sp.signIn()}}, 'Connect'))) : $('span', {}, 'No Spotify app set up.')),
       section('Display', row($('label', {for: 'awk'}, 'Keep the screen on while playing'),
-        Object.assign($('input', {type: 'checkbox', id: 'awk'}), {checked: awakeOn(), onchange: e => localStorage.setItem('rr-awake', e.target.checked ? 'on' : 'off')}))),
+        Object.assign($('input', {type: 'checkbox', id: 'awk'}), {checked: awakeOn(), onchange: e => localStorage.setItem('rr-awake', e.target.checked ? 'on' : 'off')})), lightPicker()),
       section('Favorites', $('p', {class: 'note'}, 'These two stand face-out on the ledge.'), ...favPickers(recs)),
       section(`Collection (${recs.length})`, addBox(edits), recs.length ? $('p', {class: 'note'}, 'Changes appear on the shelf when you close this menu.') : '', $('ul', {class: 'list'}, ...recs.map(r => $('li', {},
         $('span', {}, $('b', {}, r.t), ' ', $('small', {}, r.a)),
         $('button', {class: 'rm', 'aria-label': 'Remove ' + r.t, title: 'Remove', on: {click: () => { remove(edits, r.id); }}}, '✕'))))),
       (edits.removed.length || edits.added.length) ? $('button', {class: 'reset', on: {click: () => { saveEdits({removed: [], added: []}); dirty = true; render(); }}}, 'Restore the original 28 records') : ''
     );
+  }
+  function lightPicker() {
+    const rr = window.recordRoom; if (!rr || !rr.lightings) return '';
+    const now = rr.lighting();
+    return row($('label', {for: 'lit'}, 'Lighting'), Object.assign($('select', {id: 'lit'}, ...rr.lightings().map(l => { const o = $('option', {value: l.id}, l.name); if (l.id === now) o.selected = true; return o; })),
+      {onchange: e => rr.setLighting(e.target.value)}));
   }
   function favPickers(recs) {
     const live = window.recordRoom, f = live ? live.favorites() : favorites();

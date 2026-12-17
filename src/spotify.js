@@ -107,22 +107,29 @@ const kind = () => /iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints
   : /iPhone|iPod|Android/.test(navigator.userAgent) ? 'Smartphone' : 'Computer';
 export function warmUp() { if (signedIn()) enterApp(); }
 export function unlock() {}
-async function device() {
+let devCache = null;                                 // {id, at}: the device found a moment ago, so pressing play is a single request
+async function findDevice() {
   const j = await api('/me/player/devices');
   const list = ((j && j.devices) || []).filter(x => !x.is_restricted);
   const last = store.get('device');
   const pick = list.find(x => x.type === kind() && x.id === last) || list.find(x => x.type === kind() && x.is_active)
     || list.find(x => x.type === kind()) || list.find(x => x.is_active) || list.find(x => x.id === last) || list[0];
   if (pick) store.set('device', pick.id);
+  devCache = pick ? {id: pick.id, at: Date.now()} : null;
   return pick ? pick.id : null;
 }
+async function device() { return devCache && Date.now() - devCache.at < 90000 ? devCache.id : findDevice(); }
+// called when a record comes off the shelf, so the album and the device are ready before the needle drops
+export function prepare() { if (signedIn() && !(devCache && Date.now() - devCache.at < 60000)) findDevice().catch(() => {}); }
 
 // play an album from a position (in ms from the start of the whole album)
 export async function play(al, ms) {
   const dev = await device();
   if (!dev) throw Object.assign(new Error('no device'), {code: 'nodevice'});
   const {i, pos} = locate(al, ms);
-  await api('/me/player/play?device_id=' + dev, {method: 'PUT', body: JSON.stringify({context_uri: al.uri, offset: {position: i}, position_ms: Math.floor(pos)})});
+  const body = JSON.stringify({context_uri: al.uri, offset: {position: i}, position_ms: Math.floor(pos)});
+  try { await api('/me/player/play?device_id=' + dev, {method: 'PUT', body}); }
+  catch (e) { if (e.status !== 404 || !devCache) throw e; devCache = null; const d2 = await findDevice(); if (!d2) throw Object.assign(new Error('no device'), {code: 'nodevice'}); await api('/me/player/play?device_id=' + d2, {method: 'PUT', body}); }   // the remembered device went away: look again once
   store.set('ours', al.uri);
 }
 export async function pause() { try { await api('/me/player/pause', {method: 'PUT'}); } catch (e) {} }
