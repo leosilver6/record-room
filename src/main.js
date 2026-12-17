@@ -21,7 +21,7 @@ const P = [[57,53,48,55],[60,57,62,55],[62,67,64,69],[55,60,57,62],[64,60,57,59]
 const R = D.map(([id,t,a,bg,fg,p,z,g,x],i) => ({id,t,a,bg,fg,p,z,g,x,i,k:0,n:P[i%6].map(m=>m+((i*5)%12)-5),s:.45+((i*7)%10)*.03}));
 
 /* ---------- renderer, scene, light ---------- */
-const renderer = new THREE.WebGLRenderer({canvas: $('gl'), antialias: true});
+const renderer = new THREE.WebGLRenderer({canvas: $('gl'), antialias: false, powerPreference: 'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));   // 3x on phones costs frames and reads no sharper through the film pass
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -40,9 +40,14 @@ const pm = new THREE.PMREMGenerator(renderer);
 }
 scene.environmentIntensity = .5; scene.environmentRotation = new THREE.Euler(0, 2.2, 0);
 const camera = new THREE.PerspectiveCamera(40, 1, 1, 900);
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: 4}));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1)}));
 composer.addPass(new RenderPass(scene, camera));
 const bokeh = new BokehPass(scene, camera, {focus: 150, aperture: .00005, maxblur: .0025}); composer.addPass(bokeh);
+bokeh.materialBokeh.defines.DEPTH_PACKING = 0; bokeh.materialBokeh.needsUpdate = true;
+bokeh.render = function (r, writeBuffer, readBuffer) {
+  this.uniforms.tColor.value = readBuffer.texture; this.uniforms.tDepth.value = readBuffer.depthTexture;
+  this.uniforms.nearClip.value = this.camera.near; this.uniforms.farClip.value = this.camera.far;
+  r.setRenderTarget(this.renderToScreen ? null : writeBuffer); if (!this.renderToScreen) r.clear(); this._fsQuad.render(r); };
 const film = new ShaderPass({uniforms: {tDiffuse: {value: null}, t: {value: 0}, v: {value: .34}, g: {value: .007}, px: {value: new THREE.Vector2(1 / 1000, 1 / 1000)}},
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float t, v, g; uniform vec2 px; varying vec2 vUv;

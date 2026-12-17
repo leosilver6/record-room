@@ -41,6 +41,7 @@ export function initMenu() {
   function spStatus() {
     const box = $('div', {class: 'note'}, 'Checking Spotify…');
     sp.refreshDevices().then(st => box.replaceChildren(
+      st.reconnect ? $('div', {}, 'Connect again once so music can play right here in Record Room. ', $('button', {on: {click: () => sp.signIn()}}, 'Reconnect')) : '',
       $('div', {}, st.device ? 'Plays on: ' + st.device : 'No Spotify device is awake right now.'),
       st.error ? $('div', {}, 'Last problem: ' + st.error) : '',
       st.seen.length > 1 ? $('div', {}, 'Spotify sees: ' + st.seen.join(', ')) : '',
