@@ -60,6 +60,12 @@ async function api(path, opts = {}) {
   const text = await r.text(); return text ? JSON.parse(text) : null;
 }
 
+// album search for the menu's "add a record"
+export async function searchAlbums(q) {
+  const j = await api('/search?type=album&limit=10&q=' + encodeURIComponent(q));
+  return ((j && j.albums && j.albums.items) || []).filter(Boolean).map(a => ({id: a.id, name: a.name, artist: (a.artists || []).map(x => x.name).join(', ')}));
+}
+
 /* ---------- albums: cover image and the track list, split into two sides ---------- */
 const cache = store.get('sp-albums') || {};
 export const cachedAlbum = id => cache[id] || null;

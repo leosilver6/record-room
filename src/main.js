@@ -7,7 +7,10 @@ import {BokehPass} from 'three/examples/jsm/postprocessing/BokehPass.js';
 import {ShaderPass} from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js';
 import HDRI from '@pmndrs/assets/hdri/apartment.exr.js';
-import {D, VINYL} from './data.js';
+import {VINYL} from './data.js';
+import {buildRecords} from './collection.js';
+import {initMenu, awakeOn} from './menu.js';
+const D = buildRecords();               // the built-in list with this device's additions and removals
 import * as sp from './spotify.js';
 import {cover} from './covers.js';
 
@@ -554,7 +557,7 @@ function songNow(r) {
 let wake = null;
 async function keepAwake(on) {
   try {
-    if (on && !wake && navigator.wakeLock && document.visibilityState === 'visible') { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+    if (on && awakeOn() && !wake && navigator.wakeLock && document.visibilityState === 'visible') { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
     if (!on && wake) { await wake.release(); wake = null; }
   } catch (e) { wake = null; }
 }
@@ -837,6 +840,7 @@ function frame(now) {
   composer.render(); requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
+initMenu();
 sp.handleRedirect().catch(e => e.message).then(msg => { sp.warmUp(); loadCovers(); ui(); if (msg) $('hint').textContent = msg; });
 window.__rr = {armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
 // test hook: does the disc pass through a sleeve wall, or a moving sleeve through a shelved one?
