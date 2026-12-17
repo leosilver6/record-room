@@ -27,7 +27,7 @@ const FAV = 'rr-favorites';
 export function favorites() {
   const ids = new Set(buildRecords().map(r => r[0]));
   let f = []; try { f = JSON.parse(localStorage.getItem(FAV)) || []; } catch (x) {}
-  if (!Array.isArray(f) || f.length !== 2) f = ['abb', 'fol'];
-  return f.map(id => ids.has(id) ? id : null);
+  if (!Array.isArray(f) || f.length !== 2 || !f.every(id => ids.has(id))) f = ['abb', 'fol'];
+  return f;
 }
 export function saveFavorites(f) { try { localStorage.setItem(FAV, JSON.stringify(f)); } catch (x) {} }

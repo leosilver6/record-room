@@ -37,10 +37,14 @@ export function initMenu() {
     );
   }
   function favPickers(recs) {
-    const f = favorites();
+    const live = window.recordRoom, f = live ? live.favorites() : favorites();
     return [0, 1].map(i => row($('label', {for: 'fav' + i}, i ? 'Right' : 'Left'),
-      Object.assign($('select', {id: 'fav' + i}, $('option', {value: ''}, 'None'), ...recs.map(r => { const o = $('option', {value: r.id}, r.t); if (r.id === f[i]) o.selected = true; return o; })),
-        {onchange: e => { const g = favorites(); g[i] = e.target.value || null; if (g[1 - i] === g[i]) g[1 - i] = null; saveFavorites(g); dirty = true; render(); }})));
+      Object.assign($('select', {id: 'fav' + i}, ...recs.map(r => { const o = $('option', {value: r.id}, r.t); if (r.id === f[i]) o.selected = true; return o; })),
+        {onchange: e => {
+          const g = f.slice(); g[i] = e.target.value; if (g[1 - i] === g[i]) g[1 - i] = f[i];   // picking the other favorite swaps them
+          if (!(live && live.setFavorites(g))) { saveFavorites(g); dirty = true; }       // moves on the ledge now, or after the menu closes
+          render();
+        }})));
   }
   function remove(edits, id) {
     if (edits.added.some(a => a.id === id)) edits.added = edits.added.filter(a => a.id !== id); else edits.removed.push(id);
