@@ -41,8 +41,8 @@ scene.environmentIntensity = .5; scene.environmentRotation = new THREE.Euler(0, 
 const camera = new THREE.PerspectiveCamera(40, 1, 1, 900);
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: 4}));
 composer.addPass(new RenderPass(scene, camera));
-const bokeh = new BokehPass(scene, camera, {focus: 150, aperture: .00009, maxblur: .006}); composer.addPass(bokeh);
-const film = new ShaderPass({uniforms: {tDiffuse: {value: null}, t: {value: 0}, v: {value: .34}, g: {value: .016}, px: {value: new THREE.Vector2(1 / 1000, 1 / 1000)}},
+const bokeh = new BokehPass(scene, camera, {focus: 150, aperture: .00005, maxblur: .0025}); composer.addPass(bokeh);
+const film = new ShaderPass({uniforms: {tDiffuse: {value: null}, t: {value: 0}, v: {value: .34}, g: {value: .007}, px: {value: new THREE.Vector2(1 / 1000, 1 / 1000)}},
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float t, v, g; uniform vec2 px; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + t) * 43758.5453); }
@@ -273,9 +273,16 @@ backP.position.set(0, ROWB[0] + 17.5, -17.4); backP.receiveShadow = true; caseG.
 const table = new THREE.Group(); scene.add(table);
 function tbox(w, h, d, mat, x, y, z, rad = .4) { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, rad), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; table.add(m); return m; }
 const TZ = 36;
-tbox(88, 3, 54, oak, 0, 13.5, TZ, .8);
-tbox(80, 6, 2, oak, 0, 9, TZ + 23, .4); tbox(80, 6, 2, oak, 0, 9, TZ - 23, .4);
-for (const sx of [-1, 1]) for (const sz of [-1, 1]) tbox(4.5, 80, 4.5, oakV, sx * 40, -28, TZ + sz * 23);
+tbox(90, 2.6, 52, oak, 0, 13.7, TZ, 1.1);                                    // top with a softened, hand-rounded edge
+tbox(84, .35, 46, new THREE.MeshStandardMaterial({color: '#1a120c', roughness: .9}), 0, 12.25, TZ, .1);   // shadow gap under the top
+for (const [w, d, z] of [[78, 1.8, TZ + 20.5], [78, 1.8, TZ - 20.5]]) tbox(w, 5, d, oak, 0, 9.6, z, .3);   // recessed aprons
+for (const [w, d, x] of [[1.8, 39, -38.5], [1.8, 39, 38.5]]) tbox(w, 5, d, oak, x, 9.6, TZ, .3);
+{ const brass = new THREE.MeshPhysicalMaterial({color: '#c9a45c', metalness: 1, roughness: .28});
+  const legGeo = new THREE.CylinderGeometry(1.9, 1.05, 78, 32); legGeo.translate(0, -39, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const leg = new THREE.Group(); leg.position.set(sx * 36, 12, TZ + sz * 18); leg.rotation.z = sx * .07; leg.rotation.x = -sz * .07; table.add(leg);   // splayed outward
+    const m = new THREE.Mesh(legGeo, oakV); m.castShadow = m.receiveShadow = true; leg.add(m);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.05, 3, 32), brass); cap.position.y = -76.6; cap.castShadow = true; leg.add(cap); } }
 
 const TT = new THREE.Group(); TT.position.set(0, 15, TZ); scene.add(TT);
 { const c = canvas(256, 256), x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 40, 128, 128, 128); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(.55, 'rgba(0,0,0,.45)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 256);
@@ -312,7 +319,6 @@ const veneer = new THREE.MeshPhysicalMaterial({map: woodTex('#4a2c18', 'rgba(20,
 
 const plinth = new THREE.Mesh(new RoundedBoxGeometry(46, 6.2, 36, 6, 1.4), veneer); plinth.position.y = 3.5; plinth.castShadow = plinth.receiveShadow = true; TT.add(plinth);
 const plate = new THREE.Mesh(new RoundedBoxGeometry(44.6, .6, 34.6, 4, .28), satinBlack); plate.position.y = 6.75; plate.castShadow = plate.receiveShadow = true; TT.add(plate);
-{ const trim = new THREE.Mesh(new RoundedBoxGeometry(45, .22, 35, 3, .1), chrome); trim.position.y = 6.5; TT.add(trim); }   // thin polished trim where the plate meets the plinth
 const PC = new THREE.Vector3(-5, 7, 2);      // platter centre in TT space
 // platter: polished rim with strobe dots, lathe-turned profile
 const platterGeo = new THREE.LatheGeometry([[0, 0], [15.2, 0], [15.75, .2], [15.75, 1.4], [15.6, 1.6], [0, 1.6]].map(([r, y]) => new THREE.Vector2(r, y)), 160);
@@ -328,20 +334,23 @@ const LBL_Z = 16.45;                                 // every marking printed on
 function label(text, x) { const m = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), (t => new THREE.MeshStandardMaterial({map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: .45, transparent: true, depthWrite: false, roughness: .5, metalness: .2, polygonOffset: true, polygonOffsetFactor: -2}))(tex(lblCanvas(text)))); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.06, LBL_Z); TT.add(m); return m; }
 function hitBox(w, h, d, x, y, z, kind) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({transparent: true, opacity: 0, depthWrite: false})); m.position.set(x, y, z); m.userData.kind = kind; TT.add(m); return m; }
 // start/stop: a wide key sunk in a recess, with real travel
-ttm(new RoundedBoxGeometry(4.6, .3, 2.9, 3, .14), new THREE.MeshStandardMaterial({color: '#050506', roughness: .6}), -18.6, 6.97, 14.4);
-const btn = ttm(new RoundedBoxGeometry(4.1, .7, 2.4, 4, .3), aluFlat, -18.6, 7.25, 14.4);
-const BTN_Y = 7.25;
-label('START', -18.6);
-// speed: two keys, the selected one sits lower with its lamp lit
-const spd = {};
-for (const [k, x] of [['33', 11.6], ['45', 15.2]]) {
-  ttm(new RoundedBoxGeometry(2.9, .3, 2.3, 3, .12), new THREE.MeshStandardMaterial({color: '#050506', roughness: .6}), x, 6.97, 14.6);
-  const key = ttm(new RoundedBoxGeometry(2.4, .6, 1.8, 4, .24), aluFlat, x, 7.2, 14.6);
-  const lamp = new THREE.Mesh(new THREE.CircleGeometry(.22, 20), new THREE.MeshStandardMaterial({color: '#3a1a10', emissive: '#ff7a3a', emissiveIntensity: 0})); lamp.rotation.x = -Math.PI / 2; lamp.position.set(x, 7.06, 12.9); TT.add(lamp);
-  label(k === '33' ? '33⅓' : k, x); spd[k] = {key, lamp};
+// controls like Leo's deck: a speed knob (OFF / 33 / 45, tap to start or stop) and a volume knob, right of the arm
+const knobBlack = new THREE.MeshPhysicalMaterial({color: '#0b0b0d', roughness: .3, metalness: .5, clearcoat: .8, clearcoatRoughness: .2});
+function knob(x, z) {
+  const g = new THREE.Group(); g.position.set(x, 7.05, z); TT.add(g);
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.8, .35, 48), chrome); ring.position.y = .17; ring.castShadow = true; g.add(ring);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.55, 1.5, 48), knobBlack); body.position.y = 1.05; body.castShadow = true; g.add(body);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, .06, 48), new THREE.MeshPhysicalMaterial({color: '#1c1c20', metalness: 1, roughness: .32, roughnessMap: brushTex([1, 1], true)})); cap.position.y = 1.82; g.add(cap);
+  const mark = new THREE.Mesh(new THREE.BoxGeometry(.12, .05, .75), new THREE.MeshBasicMaterial({color: '#f2f2f2'})); mark.position.set(0, 1.86, -.75); g.add(mark);
+  return g;
 }
-const hits = [hitBox(5, 3, 3.6, -18.6, 7.8, 14.6, 'start')];   // speed is set by the record itself, so its keys are indicators only
-const led2 = new THREE.Mesh(new THREE.SphereGeometry(.26, 14, 14), new THREE.MeshStandardMaterial({color: '#401810', emissive: '#ff6a3a', emissiveIntensity: 2})); led2.position.set(-15.4, 7.1, 14.4); TT.add(led2);
+const speedKnob = knob(19.6, 5.6), volKnob = knob(19.6, 11.6); volKnob.rotation.y = -.6;
+function mark(text, x, z, w = 3.2) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), (t => new THREE.MeshStandardMaterial({map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: .35, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2}))(tex(lblCanvas(text)))); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.06, z); TT.add(m); return m; }
+mark('VOLUME', 19.6, 9.05); mark('33', 17.1, 5.3, 1.9); mark('45', 22.1, 5.3, 1.9); mark('OFF', 19.6, 3.1, 2.2);
+const btn = new THREE.Object3D(), BTN_Y = 0;          // kept for older code paths; the knob is the control now
+const spd = {'33': {key: new THREE.Object3D(), lamp: {material: {}}}, '45': {key: new THREE.Object3D(), lamp: {material: {}}}};
+const hits = [hitBox(4, 3.5, 4, 19.6, 8, 5.6, 'start')];
+const led2 = {material: {}};
 // 45 adapter in its well
 ttm(new THREE.CylinderGeometry(1.9, 1.9, .9, 48), alu, -19.4, 7.45, -14.2);
 ttm(new THREE.CylinderGeometry(.5, .5, .95, 24), new THREE.MeshStandardMaterial({color: '#0c0c0e'}), -19.4, 7.47, -14.2);
@@ -373,9 +382,30 @@ const headMat = new THREE.MeshPhysicalMaterial({color: '#18181c', roughness: .35
 const head = new THREE.Mesh(new RoundedBoxGeometry(3.8, .6, 1.5, 3, .22), headMat); head.position.set(-L + .8, 3.2, 0); head.castShadow = true; armLift.add(head);
 const cart = new THREE.Mesh(new RoundedBoxGeometry(2.4, 1.3, 1.2, 3, .22), new THREE.MeshPhysicalMaterial({color: '#d9d9de', roughness: .25, metalness: .3, clearcoat: .8})); cart.position.set(-L + .6, 2.35, 0); armLift.add(cart);
 const stylus = new THREE.Mesh(new THREE.ConeGeometry(.12, .7, 12), new THREE.MeshStandardMaterial({color: '#e03030'})); stylus.position.set(-L + .2, 1.5, 0); stylus.rotation.x = Math.PI; armLift.add(stylus);
+// finish to match Leo's deck: walnut top plate, matte black platter with a felt mat, black tonearm
+plate.material = veneer;
+platter.material = new THREE.MeshPhysicalMaterial({color: '#0d0d0f', roughness: .55, metalness: .25});
+{ const fc = canvas(512, 512), fx = fc.getContext('2d'); fx.fillStyle = '#141416'; fx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 9000; i++) { fx.fillStyle = `rgba(${Math.random() < .5 ? '255,255,255' : '0,0,0'},${Math.random() * .06})`; fx.fillRect(Math.random() * 512, Math.random() * 512, 1 + Math.random() * 3, 1); }
+  for (let i = 0; i < 14; i++) { fx.strokeStyle = 'rgba(200,200,205,.08)'; fx.lineWidth = .6; fx.beginPath(); let x = Math.random() * 512, y = Math.random() * 512; fx.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (Math.random() - .5) * 18; y += (Math.random() - .5) * 18; fx.lineTo(x, y); } fx.stroke(); }   // the odd stray fibre
+  mat.material = [rubber, new THREE.MeshStandardMaterial({map: tex(fc), roughness: 1}), rubber]; }
+{ const blackArm = new THREE.MeshPhysicalMaterial({color: '#101012', roughness: .4, metalness: .35, clearcoat: .35, clearcoatRoughness: .3});
+  for (const m of [tube, gimbal, yoke, stub, base, cw]) m.material = blackArm; }
 const armHit = new THREE.Mesh(new THREE.BoxGeometry(L, 5, 6), new THREE.MeshBasicMaterial({transparent: true, opacity: 0, depthWrite: false})); armHit.position.set(-L / 2, 3, 0); armLift.add(armHit);
 armHit.userData.kind = 'arm';
 
+// a pair of walnut bookshelf speakers either side of the deck, black cloth grilles, like Leo's own setup
+{ const cab = new THREE.MeshPhysicalMaterial({map: woodTex('#4a2c18', 'rgba(20,8,2,', [1, 1], false), roughness: .4, clearcoat: .6, clearcoatRoughness: .25, envMap: scene.environment, envMapIntensity: .3});
+  const clothC = canvas(256, 256), cx = clothC.getContext('2d'); cx.fillStyle = '#121213'; cx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 256; i += 2) { cx.fillStyle = 'rgba(255,255,255,.035)'; cx.fillRect(i, 0, 1, 256); cx.fillStyle = 'rgba(0,0,0,.35)'; cx.fillRect(0, i, 256, 1); }
+  const cloth = new THREE.MeshStandardMaterial({map: tex(clothC, [6, 10]), color: '#ffffff', roughness: .95});
+  const SW = 15, SH = 27, SD = 19;
+  for (const sx of [-1, 1]) {
+    const sp = new THREE.Group(); sp.position.set(sx * 34.5, 0, -3); TT.add(sp);
+    const body = new THREE.Mesh(new RoundedBoxGeometry(SW, SH, SD, 4, .35), cab); body.position.y = SH / 2 + .6; body.castShadow = body.receiveShadow = true; sp.add(body);
+    const grille = new THREE.Mesh(new RoundedBoxGeometry(SW - 1.4, SH - 1.4, .6, 3, .2), cloth); grille.position.set(0, SH / 2 + .6, SD / 2 - .05); grille.castShadow = true; sp.add(grille);
+    for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const ft = new THREE.Mesh(new THREE.CylinderGeometry(.8, .9, .6, 20), rubber); ft.position.set(fx * (SW / 2 - 1.5), .3, fz * (SD / 2 - 1.5)); sp.add(ft); }
+  } }
 // hinged acrylic dust cover with smudges
 const lid = new THREE.Group(); lid.position.set(0, 7.1, -17.6); TT.add(lid);
 // real clear acrylic: transmissive (refracts what is behind it) rather than a tinted see-through overlay
@@ -597,7 +627,7 @@ function sync() {
   keepAwake(want);
   if (!want && playing) stopMusic(cur);
   if (!want) note = '';
-  led2.material.emissiveIntensity = motorOn ? 3 : .3;
+  knobTo();
   ui();
 }
 const pulledScale = r => Math.min(1, .75 / r.th);
@@ -688,9 +718,10 @@ const backOut = t => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
 function press(m, y0, depth, hold = 0) { return tw(70, p => { m.position.y = y0 - depth * p; }, t => t).then(() => tw(220, p => { m.position.y = y0 - depth + (depth - hold) * p; }, backOut)); }
 function startTap() {
   if (phase !== 'loaded' && phase !== 'ready') return;
-  press(btn, BTN_Y, .3); motorOn = !motorOn; sync();
+  motorOn = !motorOn; sync();
 }
-function showSpeed() { for (const k of ['33', '45']) { const on = sp33() === k, o = spd[k]; o.lamp.material.emissiveIntensity = on ? 2.4 : 0; const y = on ? 7.08 : 7.2; tw(160, p => { o.key.position.y = lerp(o.key.position.y, y, p); }); } }
+function knobTo() { const a = !motorOn ? 0 : Math.round(rpm) === 45 ? 1.05 : -1.05; const a0 = speedKnob.rotation.y; tw(260, p => { speedKnob.rotation.y = lerp(a0, -a, p); }, out); }
+function showSpeed() { knobTo(); for (const k of ['33', '45']) { const on = sp33() === k, o = spd[k]; o.lamp.material.emissiveIntensity = on ? 2.4 : 0; const y = on ? 7.08 : 7.2; tw(160, p => { o.key.position.y = lerp(o.key.position.y, y, p); }); } }
 function speedTap(k) {
   if (phase !== 'loaded' && phase !== 'ready') return;
   if (sp33() === k) { press(spd[k].key, 7.08, .1); return; }
@@ -748,10 +779,11 @@ async function putBack(silent) {
 const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
 let down = null; const pts = new Map(); let pinch0 = 0, zf0 = 1;
 const cvs = $('gl');
+let lastHit = null;
 function pick(e) {
   const rc = cvs.getBoundingClientRect(); ptr.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(ptr, camera);
   const targets = phase === 'shelf' ? R.map(r => r.mesh) : phase === 'sleeve' ? [cur.mesh] : [armHit, ...hits, discM];
-  const hit = ray.intersectObjects(targets, false)[0]; return hit && hit.object;
+  const hit = ray.intersectObjects(targets, false)[0]; lastHit = hit; return hit && hit.object;
 }
 cvs.addEventListener('pointerdown', e => {
   pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); cvs.setPointerCapture(e.pointerId);
@@ -786,7 +818,7 @@ function shelfHalfAt(e) {
 async function shelfTap(e, o) {
   const r = o && o.userData.rec;
   if (zoomHalf === null) { if (r || shelfHalfAt(e) !== null) zoomTo(); return; }
-  if (!r) { if (lifted) { lower(); ui(); return; } return zoomOut(); }
+  if (!r) { if (lifted) { lower(); ui(); return; } if (shelfHalfAt(e) === null) zoomOut(); return; }   // stay zoomed for any tap on the shelf itself
   if (r !== lifted) return liftRec(r);
   lifted = null; showCap(null); zoomHalf = null; pull(r);
 }
@@ -832,7 +864,6 @@ function frame(now) {
   if (playing && cur) cur.ms += realDt * 1000;
   if (cur && phase === 'ready' && sp.signedIn() && now - lastPoll > (playing ? 2500 : 4000)) { lastPoll = now; poll(cur); }
   if (phase === 'ready' && playing && !busy && cur && cur.ms >= sideEnd(cur)) flipSide();
-  headMat.emissiveIntensity = phase === 'loaded' && !busy ? .6 + .5 * Math.sin(now / 260) : 0;
   if (phase === 'ready' && !busy && cur) { const tgt = armPlay(cur); armTheta += (tgt - armTheta) * Math.min(1, dt * .9);   // a skip glides over a few seconds
     if (!cueUp) armUp = playing ? .03 * Math.sin(ang) + .03 : 0; applyArm(); }
   applyCam();
@@ -842,7 +873,7 @@ function frame(now) {
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
 initMenu();
 sp.handleRedirect().catch(e => e.message).then(msg => { sp.warmUp(); loadCovers(); ui(); if (msg) $('hint').textContent = msg; });
-window.__rr = {armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
+window.__rr = {spine: i => { const r = R[i]; const v = r.mesh.localToWorld(new THREE.Vector3(0, r.size * .25, r.size / 2)); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, idx: id => R.findIndex(r => r.id === id), armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
 // test hook: does the disc pass through a sleeve wall, or a moving sleeve through a shelved one?
 { const inv = new THREE.Matrix4(), q = new THREE.Vector3();
   const inside = (r, p, sh = .02) => { inv.copy(r.mesh.matrixWorld).invert(); q.copy(p).applyMatrix4(inv); return Math.abs(q.x) < r.th / 2 - sh && Math.abs(q.y) < r.size / 2 - sh && Math.abs(q.z) < r.size / 2 - sh; };
