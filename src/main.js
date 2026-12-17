@@ -792,7 +792,7 @@ const alOf = r => (r.al && r.al.tracks && r.al.tracks.length) ? (lpSides(r), r.a
 const sideStart = r => r.side ? alOf(r).split : 0;
 const sideEnd = r => r.side ? alOf(r).total : alOf(r).split;
 const sideFrac = r => THREE.MathUtils.clamp((r.ms - sideStart(r)) / Math.max(1, sideEnd(r) - sideStart(r)), 0, 1);
-function prefetch(r) { if (sp.signedIn() && !r.al) sp.album(r).then(al => { r.al = al; }).catch(() => {}); }
+function prefetch(r) { if (!sp.signedIn()) return; sp.prepare(); if (!r.al) sp.album(r).then(al => { r.al = al; }).catch(() => {}); }
 async function startMusic(r) {
   const my = ++seq; note = '';
   if (!sp.signedIn()) return;                       // the Connect Spotify link is already on screen
@@ -877,7 +877,7 @@ function ui() {
 }
 // keep sound and spin in step with motor, needle and cue
 function sync() {
-  const want = phase === 'ready' && motorOn && !cueUp && armUp < ARM_DOWN + .2;
+  const want = early || (phase === 'ready' && motorOn && !cueUp && armUp < ARM_DOWN + .2);
   if (want && !playing) { playing = true; startMusic(cur); }
   keepAwake(want);
   if (!want && playing) stopMusic(cur);
@@ -967,8 +967,12 @@ async function moveArm(t1, up1) {
   await tw(650, p => { armUp = lerp(u0, UP_LIFT, p); applyArm(); }, out);
   await tw(1500, p => { armTheta = lerp(t0, t1, p); armUp = UP_LIFT + Math.sin(p * Math.PI) * .12; applyArm(); }, io);
   cueLever(false);
+  // Spotify takes a moment to answer, so the music is asked for as the needle starts down and is heard as it touches the record
+  if (up1 === ARM_DOWN && motorOn && cur && !playing && !early) { early = true; sync(); }
   await tw(up1 === ARM_DOWN ? 1700 : 900, p => { armUp = lerp(UP_LIFT, up1, p); applyArm(); }, t => 1 - Math.pow(1 - t, 2.2));
+  if (early) { early = false; if (phase !== 'ready' && phase !== 'loaded') sync(); }
 }
+let early = false;
 function cueLever(up) { const a0 = leverP.rotation.x, a1 = up ? .15 : .95; tw(300, p => { leverP.rotation.x = lerp(a0, a1, p); }); }
 async function armTap() {
   if (busy) return;
