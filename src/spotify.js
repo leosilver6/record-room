@@ -6,7 +6,7 @@ import {SPOTIFY_IDS, SEARCH} from './data.js';
 
 const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || '';
 const SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state';
-const REDIRECT = location.origin + location.pathname;
+const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');   // must match the Redirect URI in the Spotify dashboard exactly
 const API = 'https://api.spotify.com/v1';
 const store = {
   get: k => { try { return JSON.parse(localStorage.getItem('rr-' + k)); } catch (e) { return null; } },
