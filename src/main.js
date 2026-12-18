@@ -489,18 +489,15 @@ const btn = new THREE.Object3D(), BTN_Y = 0;          // kept for older code pat
 const spd = {'33': {key: new THREE.Object3D(), lamp: {material: {}}}, '45': {key: new THREE.Object3D(), lamp: {material: {}}}};
 const hits = [];                                     // the speed knob only shows the speed; the needle starts and stops the platter
 // a small push button on the front of the left speaker, like the button on powered speakers: it opens the settings
-// one small round push button on the front of the plinth, bottom left: it opens the settings
-const setBtns = [], setHits = [], setMats = [new THREE.MeshPhysicalMaterial({color: '#0a0a0c', roughness: .45, metalness: .3}), new THREE.MeshPhysicalMaterial({color: '#1d1d21', metalness: 1, roughness: .3, roughnessMap: brushTex([1, 1], true)}), new THREE.MeshStandardMaterial({color: '#bdb8ae', roughness: .6})];
-for (const sx of [1]) {
-  const b = new THREE.Group(); b.position.set(-19.5, 3.55, 18); b.rotation.x = Math.PI / 2; TT.add(b);
-  const bez = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.1, .16, 40), setMats[0]); bez.position.y = .08; b.add(bez);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(.78, .8, .34, 40), setMats[1]); cap.position.y = .22; b.add(cap); b.userData.cap = cap;
-  const dot = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .02, 12), setMats[2]); dot.position.set(0, .18, -.5); cap.add(dot);
-  const h = hitBox(4.5, 3.4, 3, -19.5, 3.55, 18.8, 'settings'); h.userData.btn = b; setBtns.push(b); setHits.push(h);
-}
+// one slim push key set into the front of the plinth, centred on its left side, like the function key on a real deck: it opens the settings
+const setBtns = [], setHits = [], setMats = [new THREE.MeshPhysicalMaterial({color: '#070708', roughness: .6, metalness: .1}), new THREE.MeshPhysicalMaterial({color: '#1b1b1f', metalness: .9, roughness: .34, roughnessMap: brushTex([1, 1], false)})];
+{ const b = new THREE.Group(); b.position.set(-16.5, 4.5, 18); b.rotation.x = Math.PI / 2; TT.add(b);
+  const well = new THREE.Mesh(new RoundedBoxGeometry(3.9, .1, 1.35, 2, .04), setMats[0]); well.position.y = .03; b.add(well);   // the dark slot it sits in
+  const cap = new THREE.Mesh(new RoundedBoxGeometry(3.5, .26, 1.0, 3, .1), setMats[1]); cap.position.y = .13; b.add(cap); b.userData.cap = cap;
+  const h = hitBox(6, 3.4, 3, -16.5, 4.5, 18.8, 'settings'); h.userData.btn = b; setBtns.push(b); setHits.push(h); }
 const setHit = setHits[0];
 let setT = 0;
-function settingsTap(o) { const now = performance.now(); if (now - setT < 450) return; setT = now; press(((o && o.userData.btn) || setBtns[0]).userData.cap, .22, .14); const f = window.recordRoom && window.recordRoom.openSettings; if (typeof f === 'function') f(); }
+function settingsTap(o) { const now = performance.now(); if (now - setT < 450) return; setT = now; press(((o && o.userData.btn) || setBtns[0]).userData.cap, .13, .1); const f = window.recordRoom && window.recordRoom.openSettings; if (typeof f === 'function') f(); }
 const led2 = {material: {}};
 // 45 adapter in its well
 ttm(new THREE.CylinderGeometry(1.9, 1.9, .9, 48), alu, -19.4, 7.45, -14.2);
@@ -1256,7 +1253,7 @@ function frame(now) {
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
 initMenu(); initIdle();
-sp.handleRedirect().catch(e => e.message).then(msg => { sp.warmUp(); reveal(); ui(); if (msg) $('hint').textContent = msg; });
+sp.handleRedirect().catch(e => e.message).then(msg => { sp.warmUp(); reveal(); ui(); if (msg) { $('hint').textContent = msg; $('hint').classList.add('note'); } if (sp.handoff) setTimeout(() => window.recordRoom.openSettings && window.recordRoom.openSettings(), 1200); });
 // glossy things should mirror this room (blue wall, ledge, dark front), not the bright studio light probe:
 // capture the room once from just above the platter and use it as their reflection map
 function captureRoom() {

@@ -20,12 +20,25 @@ const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(
 export async function signIn() {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-  const state = b64url(crypto.getRandomValues(new Uint8Array(12)));
+  // in the Home Screen app, the sign-in can come back in Safari instead (separate storage on iPhone and iPad),
+  // so the state then carries what Safari needs to finish it and hand the result back to the app
+  const state = (standalone() ? 'sa.' : '') + b64url(crypto.getRandomValues(new Uint8Array(12))) + (standalone() ? '.' + verifier : '');
   localStorage.setItem('rr-pkce', JSON.stringify({verifier, state}));   // localStorage survives the hop through the Spotify app on phones
   const q = new URLSearchParams({client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES, code_challenge_method: 'S256', code_challenge: challenge, state});
   location.assign('https://accounts.spotify.com/authorize?' + q);
 }
 export function signOut() { tok = null; store.set('sp-token', null); }
+export const standalone = () => !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
+export let handoff = false;
+// moving the sign-in from Safari to the Home Screen app (they do not share storage on iPhone and iPad)
+export async function copyForApp() { await navigator.clipboard.writeText('record-room-spotify:' + btoa(JSON.stringify(tok))); }
+export async function pasteFromSafari() {
+  const t = (await navigator.clipboard.readText() || '').trim();
+  if (!t.startsWith('record-room-spotify:')) return false;
+  const j = JSON.parse(atob(t.slice(20))); if (!j || !j.refresh) return false;
+  tok = {...j, exp: 0}; store.set('sp-token', tok); try { await navigator.clipboard.writeText(''); } catch (e) {}
+  return true;
+}
 
 async function tokenRequest(params) {
   const r = await fetch('https://accounts.spotify.com/api/token', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams({client_id: CLIENT_ID, ...params})});
@@ -42,9 +55,13 @@ export async function handleRedirect() {
   const saved = JSON.parse(localStorage.getItem('rr-pkce') || 'null');
   history.replaceState(null, '', REDIRECT); localStorage.removeItem('rr-pkce');
   if (err) return 'Spotify said: ' + err.replace(/_/g, ' ') + '.';
-  if (!saved || saved.state !== p.get('state')) return 'Spotify sign-in lost its place. Tap Connect Spotify again.';
-  try { await tokenRequest({grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: saved.verifier}); return null; }
+  const st = p.get('state') || '', carried = st.startsWith('sa.') ? st.split('.')[2] : null;
+  const verifier = saved && saved.state === st ? saved.verifier : carried;
+  if (!verifier) return 'Spotify sign-in lost its place. Tap Connect Spotify again.';
+  try { await tokenRequest({grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: verifier}); }
   catch (e) { return 'Spotify sign-in failed (' + e.message + ').'; }
+  if (carried && !standalone()) { handoff = true; return 'Spotify is connected here in Safari. To finish in the Home Screen app, open settings, tap Copy for the app, then open the app and tap Paste in its settings.'; }
+  return null;
 }
 async function accessToken() {
   if (!signedIn()) return null;
