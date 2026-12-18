@@ -835,8 +835,9 @@ async function poll(r) {
   const asked = performance.now();
   const s = await sp.state(r.al);
   if (lastCmd > asked - 500) return;                // this answer may predate our latest command
-  if (!s || s.ms === null || cur !== r || busy || phase !== 'ready') return;
+  if (!s || s.ms === null || cur !== r || busy || phase !== 'ready' || sp.settling()) return;
   if (performance.now() - lastCmd < 4000) return;   // our own command may not have landed yet
+  if (s.paused && playing && !cueUp && Math.max(r.ms, s.ms) >= sideEnd(r) - 4000) { r.ms = sideEnd(r); flipSide(); return; }
   if (cueUp) { if (!s.paused && s.ms !== null) { r.ms = s.ms; external = true; cueTap(); } return; }   // play pressed in Spotify: the needle comes down
   r.ms = s.ms; ui();
   if (r.ms < sideStart(r) || r.ms >= sideEnd(r)) { flipSide(true); return; }   // skipped onto the other side
@@ -1495,7 +1496,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b257d0a';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6b2590db';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
