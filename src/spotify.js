@@ -2,6 +2,7 @@
 // Music plays right inside Record Room (Spotify's Web Playback SDK) wherever the browser can,
 // and otherwise out of the Spotify app on the same device (Spotify Connect).
 import {SPOTIFY_IDS, SEARCH} from './data.js';
+import {TRACKS} from './tracks.js';
 
 const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || '';
 const SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state';
@@ -85,8 +86,29 @@ export async function searchAlbums(q) {
 /* ---------- albums: cover image and the track list, split into two sides ---------- */
 const cache = store.get('sp-albums') || {};
 export const cachedAlbum = id => cache[id] || null;
+// records that are not on Spotify as an album (Meet the Beatles! was a US-only LP): their songs are found one by one,
+// in the order of the record, and played as a list
+const BY_SONG = {mtb: 'The Beatles'};
+const norm = t => t.toLowerCase().replace(/ - .*$/, '').replace(/\s*\(.*?\)\s*/g, '').replace(/[^a-z0-9]/g, '');
+async function songList(rec) {
+  const want = [...(TRACKS[rec.id].A || []), ...(TRACKS[rec.id].B || [])], tracks = [];
+  for (const [name] of want) {
+    const j = await api('/search?type=track&limit=10&q=' + encodeURIComponent(`track:${name} artist:${BY_SONG[rec.id]}`));
+    const items = ((j && j.tracks && j.tracks.items) || []).filter(t => t && norm(t.name) === norm(name) && t.artists.some(a => a.name === BY_SONG[rec.id]));
+    const studio = items.filter(t => !/live|anthology|mono|take|bbc|demo|naked|love/i.test(t.album.name + ' ' + t.name));
+    const t = studio.find(t => /with the beatles|^1$|past masters/i.test(t.album.name)) || studio[0] || items[0];
+    if (t) tracks.push({uri: t.uri, ms: t.duration_ms, name: t.name});
+  }
+  return tracks;
+}
 export async function album(rec) {
-  if (cache[rec.id] && cache[rec.id].v === 3) return cache[rec.id];
+  if (cache[rec.id] && cache[rec.id].v === 3 && (!BY_SONG[rec.id] || cache[rec.id].uris)) return cache[rec.id];
+  if (BY_SONG[rec.id] && TRACKS[rec.id]) {
+    const tracks = await songList(rec); if (!tracks.length) return null;
+    const total = tracks.reduce((s, t) => s + t.ms, 0), split = tracks.slice(0, (TRACKS[rec.id].A || []).length).reduce((s, t) => s + t.ms, 0);
+    cache[rec.id] = {v: 3, id: rec.id, uri: null, uris: tracks.map(t => t.uri), name: rec.t, image: null, tracks, total, split};
+    store.set('sp-albums', cache); return cache[rec.id];
+  }
   let id = SPOTIFY_IDS[rec.id];
   if (!id) {
     const q = SEARCH[rec.id] || `album:${rec.t} artist:${rec.a}`;
@@ -179,7 +201,21 @@ export async function refreshDevices() { try { await findDevice(); } catch (e) {
 export function prepare() { if (!signedIn()) return; loadSdk(); if (!inPage() && !(devCache && Date.now() - devCache.at < 60000)) findDevice().catch(() => {}); }
 
 // play an album from a position (in ms from the start of the whole album)
+// only the songs of the side the needle is on go to Spotify, so the music stops by itself at the end of the side,
+// like a real record, and side B starts only when the needle touches it after the flip
+function sideSongs(al, i) {
+  let acc = 0, nA = 0; for (const t of al.tracks) { if (acc + t.ms <= al.split + 1) { acc += t.ms; nA++; } else break; }
+  if (!nA || nA >= al.tracks.length) return {uris: al.tracks.map(t => t.uri), i};
+  return i < nA ? {uris: al.tracks.slice(0, nA).map(t => t.uri), i} : {uris: al.tracks.slice(nA).map(t => t.uri), i: i - nA};
+}
+const playBody = (al, i, pos) => { const sd = sideSongs(al, i); store.set('ours-songs', al.tracks.map(t => t.uri)); return JSON.stringify({uris: sd.uris, offset: {position: sd.i}, position_ms: Math.floor(pos)}); };
+const ours = al => { store.set('ours', al.uri || 'songs:' + al.id); store.set('ours-songs', al.tracks.map(t => t.uri)); };
+let gen = 0;   // bumped by every play and pause: a play that finishes after a later pause stops itself instead of starting music
+const stale = my => my !== gen;
+let lastCmd = 0; export const settling = () => performance.now() - lastCmd < 4000;   // just told Spotify to play or pause: its state still lags
+let lastPlayGen = 0; const playingWanted = () => lastPlayGen === gen;
 export async function play(al, ms) {
+  const my = ++gen; lastPlayGen = my; lastCmd = performance.now();
   clearTimeout(holdTimer); holding = false;
   const {i: ti, pos: tp} = locate(al, ms);
   if (!sdkFailed && canStream()) {
@@ -187,25 +223,29 @@ export async function play(al, ms) {
     if (d && sdkDevice) {
       try {
         sdkState = null;
-        await api('/me/player/play?device_id=' + sdkDevice, {method: 'PUT', body: JSON.stringify({context_uri: al.uri, offset: {position: ti}, position_ms: Math.floor(tp)})});
+        await api('/me/player/play?device_id=' + sdkDevice, {method: 'PUT', body: playBody(al, ti, tp)});
+        if (stale(my)) { try { await sdkPlayer.pause(); } catch (e) {} return; }
         const t0 = performance.now();
         let nudged = false;
         while (performance.now() - t0 < 6000) {
           // iPhone and iPad: Spotify hands the album over paused, and the in-page player has to be told to start
+          if (stale(my)) { try { await sdkPlayer.pause(); } catch (e) {} return; }   // the needle came up while the album was starting
           if (!nudged && sdkState && sdkState.st && sdkState.st.paused && sdkState.st.track_window.current_track) { nudged = true; try { sdkPlayer.activateElement && sdkPlayer.activateElement(); await sdkPlayer.resume(); } catch (e) {} }
-          if (sdkState && sdkState.st && !sdkState.st.paused && sdkState.st.track_window.current_track) { store.set('ours', al.uri); lastErr = ''; return; } await new Promise(r => setTimeout(r, 150)); }
-        if (!sdkState) markSdkFailed();   // Spotify took the order but this browser never made a sound: use the Spotify app from now on
-        else { store.set('ours', al.uri); lastErr = ''; return; }
+          if (sdkState && sdkState.st && !sdkState.st.paused && sdkState.st.track_window.current_track) { ours(al); lastErr = ''; return; } await new Promise(r => setTimeout(r, 150)); }
+        if (!sdkState) { lastErr = 'The player in Record Room did not start in time, so this album went to the Spotify app.'; }   // only this album: the next one tries Record Room again (Leo wants sound here, not in the Spotify app)
+        else { ours(al); lastErr = ''; return; }
       } catch (e) { if (e.status === 403 || e.status === 401) throw e; }
     }
   }
   const dev = await device();
   if (!dev) throw Object.assign(new Error('no device'), {code: 'nodevice'});
   const {i, pos} = locate(al, ms);
-  const body = JSON.stringify({context_uri: al.uri, offset: {position: i}, position_ms: Math.floor(pos)});
+  const body = playBody(al, i, pos);
+  if (stale(my)) return;
   try { await api('/me/player/play?device_id=' + dev, {method: 'PUT', body}); }
   catch (e) { if (e.status !== 404 || !devCache) throw e; devCache = null; const d2 = await findDevice(); if (!d2) throw Object.assign(new Error('no device'), {code: 'nodevice'}); await api('/me/player/play?device_id=' + d2, {method: 'PUT', body}); }   // the remembered device went away: look again once
-  store.set('ours', al.uri); lastErr = '';
+  if (stale(my)) { await realPause(); return; }
+  ours(al); lastErr = '';
 }
 // iPhone and iPad suspend the Spotify app a little while after it pauses, and then it drops off Spotify Connect, so the next
 // album would need Spotify opened again. While Record Room is open, a lifted needle plays silence instead of pausing: the
@@ -214,8 +254,14 @@ const SILENCE = 'spotify:track:0XycH5D4znCfJIBeYt3upG';   // "30 Minutes of Sile
 let holdTimer = null, holding = false;
 const realPause = () => { clearTimeout(holdTimer); holding = false; return api('/me/player/pause', {method: 'PUT'}).catch(() => {}); };
 export async function pause() {
+  gen++; lastCmd = performance.now();
   try {
-    if (inPage()) { await sdkPlayer.pause(); return; }
+    if (inPage()) {
+      await sdkPlayer.pause();
+      // the in-page player sometimes misses a pause (iPad); check, and if Spotify still plays, tell Spotify itself
+      setTimeout(async () => { try { const s = await sdkPlayer.getCurrentState(); if (s && !s.paused && !playingWanted()) await sdkPlayer.pause().then(() => api('/me/player/pause', {method: 'PUT'})).catch(() => {}); } catch (e) {} }, 700);
+      return;
+    }
     const dev = appleMobile && store.get('device');
     if (dev && document.visibilityState === 'visible') {
       try {
@@ -253,7 +299,7 @@ export function enterApp() {
     try {
       const j = await api('/me/player');
       if (j && j.is_playing && !(j.item && j.item.uri === SILENCE)) {
-        const ctx = j.context && j.context.uri;
+        const ctx = (j.context && j.context.uri) || (j.item && (store.get('ours-songs') || []).includes(j.item.uri) ? store.get('ours') : null);
         if (!ctx || ctx !== store.get('ours')) await pause();
       }
     } catch (e) {}
