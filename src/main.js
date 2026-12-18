@@ -65,7 +65,7 @@ const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight); gtao.blendInt
 gtao.updateGtaoMaterial({radius: 6, distanceExponent: 1.5, thickness: 4, scale: 1.2, samples: matchMedia('(pointer: coarse)').matches ? 8 : 16}); composer.insertPass(gtao, 1);
 // shadows are redrawn only while something moves (and now and then), not every frame
 renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; let shF = 0;
-const SHADOWS = /[?&]shadows=1/.test(location.search);   // light shadows and contact shadows
+const SHADOWS = !/[?&]shadows=0/.test(location.search);   // light shadows and contact shadows; ?shadows=0 turns them off to compare
 if (!SHADOWS) renderer.shadowMap.enabled = false;
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 renderer.info.autoReset = false; window.__rrInfo = () => ({calls: lastInfo.calls, triangles: lastInfo.triangles}); const lastInfo = {calls: 0, triangles: 0};
