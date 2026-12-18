@@ -319,7 +319,7 @@ function discCanvas(r, side) {
   x.strokeStyle = `${lw}.05)`; for (let k = 0; k < 4; k++) { x.beginPath(); x.arc(C, C, IN - 4 - k * 5, 0, 7); x.stroke(); }
   x.strokeStyle = `${lw}.1)`; x.beginPath(); x.arc(C, C, S * .497, 0, 7); x.stroke();
   // dust and light scuffs, more on the older pressings
-  for (let i = 0; i < (old ? 220 : 18); i++) { const a = R2() * 7, rr = S * (.2 + R2() * .28); x.fillStyle = `rgba(255,255,255,${.18 + R2() * .4})`; x.fillRect(C + Math.cos(a) * rr, C + Math.sin(a) * rr, .6 + R2() * 1.2, .6 + R2() * 1.2); }
+  for (let i = 0; i < (old ? 160 : 0); i++) { const a = R2() * 7, rr = S * (.2 + R2() * .28); x.fillStyle = `rgba(255,255,255,${.1 + R2() * .2})`; x.fillRect(C + Math.cos(a) * rr, C + Math.sin(a) * rr, .6 + R2() * 1.2, .6 + R2() * 1.2); }
   for (let i = 0; i < (old ? 10 : 0); i++) { const a = R2() * 7, rr = S * (.22 + R2() * .25); x.strokeStyle = `rgba(255,255,255,${.05 + R2() * .07})`; x.lineWidth = .6; x.beginPath(); x.arc(C, C, rr, a, a + .2 + R2() * .5); x.stroke(); }
   // the label: cover colour, a fine printed ring, big title, artist beneath, side letter
   const LR = S * .165, lab = labelPalette(r);
@@ -338,10 +338,11 @@ function discCanvas(r, side) {
   const chord = y => 2 * Math.sqrt(Math.max(0, (LR * .76) ** 2 - y * y));
   const SANS = '"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif';
   const fit = (text, w, size, y, min = 10) => { let s2 = size; do { x.font = `${w} ${s2}px ${SANS}`; s2--; } while (x.measureText(text).width > chord(y) && s2 > min); x.fillText(text, C, C + y); };
-  let fs = 46, ls;
-  for (; fs > 18; fs -= 2) { x.font = `800 ${fs}px ${SANS}`; ls = wrap(x, r.t, LR * 1.25); if (ls.length <= 3) break; }
-  const top = -LR * .42;
-  ls.forEach((l, i) => fit(l, '800', fs, top + (i - (ls.length - 1) / 2) * fs * 1.02));
+  // the title sits wholly above the spindle hole: its last line ends clear of the collar
+  const HOLE = 30, room = LR * .78 - HOLE; let fs = 46, ls;
+  for (; fs > 16; fs -= 2) { x.font = `800 ${fs}px ${SANS}`; ls = wrap(x, r.t, LR * 1.25); if (ls.length <= 3 && ls.length * fs * 1.02 <= room) break; }
+  const lastY = -HOLE - fs * .55;
+  ls.forEach((l, i) => fit(l, '800', fs, lastY - (ls.length - 1 - i) * fs * 1.02));
   x.globalAlpha = .88; fit(r.a, '500', 27, LR * .3, 12);
   x.globalAlpha = .7; fit(side ? 'B' : 'A', '700', 20, LR * .64); x.globalAlpha = 1;
   // spindle hole with a little pressed collar
@@ -728,7 +729,7 @@ const sheen = new THREE.Mesh(new THREE.CircleGeometry(15.15, 96), sheenMat); she
 const sheenB = sheen.clone(); sheenB.rotation.x = Math.PI / 2; sheenB.position.y = -.17; discG.add(sheenB);
 let roomEnv = null;
 const discPrep = new Map();
-function discMats(r) { const mk = side => new THREE.MeshPhysicalMaterial({map: lean(tex(discCanvas(r, side))), roughness: .32, metalness: .05, clearcoat: .8, clearcoatRoughness: .1, envMap: roomEnv || null, envMapIntensity: 1}); const m = [mk(0), mk(1)]; try { m.forEach(x => renderer.initTexture(x.map)); } catch (e) {} return m; }
+function discMats(r) { const mk = side => new THREE.MeshPhysicalMaterial({map: lean(tex(discCanvas(r, side))), roughness: .32, metalness: .05, clearcoat: .8, clearcoatRoughness: .2, envMap: roomEnv || null, envMapIntensity: .7}); const m = [mk(0), mk(1)]; try { m.forEach(x => renderer.initTexture(x.map)); } catch (e) {} return m; }
 function dropMats(m) { for (const x of m) { const im = x.map.image; x.map.dispose(); x.dispose(); if (im && im.width) im.width = im.height = 0; } }
 function prepDisc(r) { if (!r || discPrep.has(r.id) || discM.userData.id === r.id) return;
   if (!r.face) for (const [k, m] of [...discPrep]) { const o = R.find(x => x.id === k); if (!o || !o.face) { dropMats(m); discPrep.delete(k); } }   // one waiting record at a time, plus the favorites
@@ -795,7 +796,7 @@ const sideFrac = r => THREE.MathUtils.clamp((r.ms - sideStart(r)) / Math.max(1, 
 function prefetch(r) { if (!sp.signedIn()) return; sp.prepare(); if (!r.al) sp.album(r).then(al => { r.al = al; }).catch(() => {}); }
 async function startMusic(r) {
   const my = ++seq; note = '';
-  if (!sp.signedIn()) return;                       // the Connect Spotify link is already on screen
+  if (!sp.signedIn()) { note = 'Spotify is not connected here. Tap the button on the left of the record player, then Connect.'; ui(); return; }
   if (external) { external = false; return; }       // Spotify itself started playing; the turntable is only following
   try {
     if (!r.al) r.al = await sp.album(r);
@@ -830,11 +831,12 @@ async function poll(r) {
   const asked = performance.now();
   const s = await sp.state(r.al);
   if (lastCmd > asked - 500) return;                // this answer may predate our latest command
-  if (!s || s.ms === null || cur !== r || busy || phase !== 'ready' || cueUp) return;
+  if (!s || s.ms === null || cur !== r || busy || phase !== 'ready') return;
   if (performance.now() - lastCmd < 4000) return;   // our own command may not have landed yet
+  if (cueUp) { if (!s.paused && s.ms !== null) { r.ms = s.ms; external = true; cueTap(); } return; }   // play pressed in Spotify: the needle comes down
   r.ms = s.ms; ui();
   if (r.ms < sideStart(r) || r.ms >= sideEnd(r)) { flipSide(true); return; }   // skipped onto the other side
-  if (playing && s.paused) { external = true; motorOn = false; sync(); }
+  if (playing && s.paused) { external = true; cueTap(); }                       // paused in Spotify: the needle lifts, the platter keeps turning
   else if (!playing && !s.paused) { external = true; motorOn = true; sync(); }
 }
 

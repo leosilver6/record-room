@@ -125,8 +125,10 @@ const kind = () => /iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints
   : /iPhone|iPod|Android/.test(navigator.userAgent) ? 'Smartphone' : 'Computer';
 /* in the page: Spotify's own player, when this browser can play Spotify's protected audio (not iPhone or iPad Safari) */
 const canStream = () => signedIn() && / ?streaming ?/.test(' ' + (tok.scope || '') + ' ');
-export const needsReconnect = () => signedIn() && !canStream();   // signed in before in-page playback existed
-let sdkPlayer = null, sdkDevice = null, sdkLoading = null, sdkFailed = store.get('sdk-failed') === navigator.userAgent, sdkState = null;
+export const needsReconnect = () => signedIn() && !canStream() && !appleMobile;   // signed in before in-page playback existed
+// iPhone and iPad Safari cannot play Spotify's protected audio (it may even report playing while silent), so they never try
+const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+let sdkPlayer = null, sdkDevice = null, sdkLoading = null, sdkFailed = appleMobile || store.get('sdk-failed') === navigator.userAgent, sdkState = null;
 function loadSdk() {
   if (sdkLoading) return sdkLoading;
   if (!canStream() || sdkFailed || typeof window === 'undefined') return Promise.resolve(null);
