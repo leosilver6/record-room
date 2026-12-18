@@ -1151,7 +1151,7 @@ function showCap(r) { const c = $('cap'); if (!c) return; if (r) { c.firstChild.
 // slide it straight forward out of the stack, parallel to its neighbours and the side walls, so it never cuts into anything
 function liftTo(r, up) { const p0 = r.mesh.position.clone(), x1 = r.home.x, y1 = r.home.y, z1 = r.home.z + (up ? 6 : 0), tok = r.liftTok = (r.liftTok || 0) + 1;   // a newer lift or drop always wins, so a fast swipe never leaves one sticking out
   return tw(up ? 380 : 300, p => { if (tok !== r.liftTok) return; r.mesh.position.set(lerp(p0.x, x1, p), lerp(p0.y, y1, p), lerp(p0.z, z1, p)); }, out); }
-function liftRec(r) { if (lifted && lifted !== r) liftTo(lifted, false); lifted = r; liftTo(r, true); showCap(r); ui(); setTimeout(() => { if (lifted === r && !cur) prepDisc(r); }, 480); }   // drawn while it rests lifted, so the pull itself never stutters
+function liftRec(r) { if (lifted && lifted !== r) liftTo(lifted, false); lifted = r; liftTo(r, true); showCap(r); ui(); const prep = () => { if (lifted !== r || cur) return; if (down || tweens.length) { setTimeout(prep, 250); return; } prepDisc(r); }; setTimeout(prep, 480); }   // drawn while it rests lifted, so the pull itself never stutters
 function lower() { if (lifted) liftTo(lifted, false); lifted = null; showCap(null); }
 async function zoomTo() { if (busy) return; busy = true; zoomHalf = 0; ui(); await setView('shelfZ', 1100); busy = false; ui(); }
 async function zoomOut() { if (busy) return; busy = true; lower(); zoomHalf = null; ui(); await setView('shelf', 1000); busy = false; ui(); }

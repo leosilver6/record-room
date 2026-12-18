@@ -71,7 +71,7 @@ body.idle #menuBtn{opacity:0!important}body.idle #hint:not(.note),body.idle #sp{
 <script>
 // behave like an installed app: no pinch or double-tap zoom of the page, no long-press menus
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), {passive: false});
-document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !e.target.closest('#menu')) e.preventDefault(); }, {passive: false});
+document.addEventListener('touchmove', e => { if (e.cancelable && (e.touches.length > 1 || !e.target.closest('#menu'))) e.preventDefault(); }, {passive: false});
 let lastTouch = 0; document.addEventListener('touchend', e => { const t = Date.now(); if (t - lastTouch < 350 && !e.target.closest('#menu, button, a, input, select, label')) e.preventDefault(); lastTouch = t; }, {passive: false});
 document.addEventListener('contextmenu', e => e.preventDefault());
 if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
