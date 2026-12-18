@@ -1432,6 +1432,19 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
           leafM.push(m); leafV.push(R() < .4 ? 1 : 0); DECOR.userData.pts.push(...wp, base);
           stemG.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([p, p.clone().lerp(base, .5).add(V(0, .25, 0)), base]), 3, .07, 4));
           const c = new THREE.Color().setHSL(.26 + R() * .05, .2 + t * .2, .62 + t * .14 + R() * .1); leafC.push(c); break; } } } }
+  { const pf = window.__rrPolFront, cards = [];
+    if (pf) { const q = pf.geometry.attributes.position; for (let c = 0; c < q.count / 4; c++) { const v = [0, 1, 2, 3].map(k => new THREE.Vector3().fromBufferAttribute(q, c * 4 + k)), A = v[1].clone().sub(v[0]), C = v[2].clone().sub(v[0]); cards.push({o: v[0], A, C, n: C.clone().cross(A).normalize()}); } }
+    const CLEAR = .04, RAMP = 1.6, ctr = new THREE.Vector3(), d = new THREE.Vector3();
+    for (const g of stemG) { const P = g.attributes.position, ring = (g.parameters && g.parameters.radialSegments || 0) + 1; if (ring < 2) continue;
+      for (let r0 = 0; r0 + ring <= P.count; r0 += ring) {
+        for (const cd of cards) { let minD = Infinity; ctr.set(0, 0, 0);
+          for (let k = 0; k < ring; k++) { d.fromBufferAttribute(P, r0 + k); ctr.add(d); minD = Math.min(minD, d.sub(cd.o).dot(cd.n)); }
+          ctr.multiplyScalar(1 / ring); d.copy(ctr).sub(cd.o);
+          const u = d.dot(cd.A) / cd.A.lengthSq(), w = d.dot(cd.C) / cd.C.lengthSq(), out = Math.max(0, -u * cd.A.length(), (u - 1) * cd.A.length(), -w * cd.C.length(), (w - 1) * cd.C.length());
+          if (out >= RAMP || minD >= CLEAR || minD < (out > 0 ? -.3 : -1.2)) continue;   // inside the card: always lifted on top; beside it: only where it is about to touch
+          const lift = (CLEAR - minD) * (1 - THREE.MathUtils.smoothstep(out, 0, RAMP));
+          for (let k = 0; k < ring; k++) P.setXYZ(r0 + k, P.getX(r0 + k) + cd.n.x * lift, P.getY(r0 + k) + cd.n.y * lift, P.getZ(r0 + k) + cd.n.z * lift); } }
+      P.needsUpdate = true; } }
   { const sg = mergeGeometries(stemG.map(g => g.deleteAttribute('uv') && g)); DECOR.add(new THREE.Mesh(sg, new THREE.MeshStandardMaterial({color: '#557a2e', roughness: .6}))); }
   for (const v of [0, 1]) { const ids = leafM.map((m, i) => i).filter(i => leafV[i] === v); if (!ids.length) continue;
     const leaves = new THREE.InstancedMesh(lg, new THREE.MeshPhysicalMaterial({map: ARTS[v][0], bumpMap: ARTS[v][1], bumpScale: 1.6, alphaTest: .5, side: THREE.DoubleSide, roughness: .5, clearcoat: .3, clearcoatRoughness: .45}), ids.length);
@@ -1496,13 +1509,13 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b2590db';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6b25a706';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
   const base = import.meta.env.BASE_URL + 'bake/';
   try {
-    const info = await (await fetch(base + 'bake.json?b=' + BUILD_ID, {cache: 'no-cache'})).json(), v = '?v=' + info.fingerprint;   // versioned: a bake kept from an older visit is never used
+    const info = await (await fetch(base + 'bake.json?b=' + BUILD_ID, {cache: 'no-cache'})).json(), v = '?v=' + info.fingerprint + (info.rev ? '.' + info.rev : '');   // versioned: a bake kept from an older visit is never used
     const BR = await import('./bake-runtime.js');
     scene.updateMatrixWorld(true);
     const all = BR.roomMeshes(scene, R);
