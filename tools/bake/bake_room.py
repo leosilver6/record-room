@@ -155,6 +155,7 @@ for o in objs:
             nt = slot.material.node_tree
             for n in [n for n in nt.nodes if n.name in ('rr_bake', 'rr_uv')]: nt.nodes.remove(n)
 bpy.ops.export_scene.gltf(filepath=os.path.join(out, 'room.glb'), export_format='GLB', use_selection=False, export_image_format='NONE', export_texcoords=True, export_normals=True, export_materials='PLACEHOLDER', export_vertex_color='ACTIVE', export_all_vertex_colors=True)
+info['presets'] = info['presets'] or {}
 info['fingerprint'] = meta['fingerprint']; info['static'] = meta['static']; info['keys'] = meta['keys']
 json.dump(info, open(os.path.join(out, 'bake.json'), 'w'))
 print('done')
