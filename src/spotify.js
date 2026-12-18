@@ -142,8 +142,9 @@ async function findDevice() {
   const j = await api('/me/player/devices');
   const list = ((j && j.devices) || []).filter(x => !x.is_restricted); seen = list.map(x => x.name + ' (' + x.type + ')');
   const last = store.get('device');
-  const pick = list.find(x => x.type === kind() && x.id === last) || list.find(x => x.type === kind() && x.is_active)
-    || list.find(x => x.type === kind()) || list.find(x => x.is_active) || list.find(x => x.id === last) || list[0];
+  // only the Spotify app on this same kind of device (this iPad, this phone, this computer): never a speaker, TV or another device
+  const mine = list.filter(x => x.type === kind());
+  const pick = mine.find(x => x.id === last) || mine.find(x => x.is_active) || mine[0];
   if (pick) store.set('device', pick.id);
   devCache = pick ? {id: pick.id, at: Date.now()} : null; devName = pick ? pick.name : '';
   return pick ? pick.id : null;

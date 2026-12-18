@@ -61,6 +61,7 @@ body:not(.ready) #menuBtn,body:not(.ready) #hint,body:not(.ready) #sp{visibility
 body.idle #menuBtn{opacity:0!important}body.idle #hint:not(.note),body.idle #sp{visibility:hidden}
 #hint.note{color:#fff;font-weight:600}
 #menuBtn{display:none!important}   /* settings open from the button on the turntable */
+#fps{position:fixed;top:calc(env(safe-area-inset-top) + 6px);right:calc(env(safe-area-inset-right) + 8px);z-index:50;font:600 11px/1.2 -apple-system,system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.45);padding:3px 7px;border-radius:6px;pointer-events:none;font-variant-numeric:tabular-nums}
 </style></head><body>
 <div id="load" role="status" aria-label="Loading"><div class="disc"></div></div>
 <canvas id="gl" aria-label="3D record room"></canvas>

@@ -81,9 +81,11 @@ const fill = new THREE.DirectionalLight('#e4e9f2', .38); fill.position.set(-140,
 const spot = new THREE.SpotLight('#ffe2b8', 16000, 420, .5, .85, 1.6); spot.position.set(-30, 230, 150); spot.target.position.set(0, 60, 0); scene.add(spot, spot.target);
 
 /* ---------- procedural textures ---------- */
-const TEX_K = matchMedia('(pointer: coarse)').matches ? 1 : 2;   // phones and iPads: half-size canvases, to stay well inside iOS's texture memory
+const TEX_K = (matchMedia('(pointer: coarse)').matches || /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 || (/Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Android/.test(navigator.userAgent))) ? 1 : 2;   // phones and iPads: half-size canvases, to stay well inside iOS's texture memory
 const COVER_K = 2;   // the cover art stays sharp everywhere, since it fills the screen when a sleeve is pulled
-function canvas(w, h, k = TEX_K) { const c = document.createElement('canvas'); c.width = w * k; c.height = h * k; c.getContext('2d').scale(k, k); return c; }
+function canvas(w, h, k = TEX_K) { const c = document.createElement('canvas'); c.width = w * k; c.height = h * k; c.getContext('2d').scale(k, k); (window.__cv || (window.__cv = [])).push(new WeakRef(c)); return c; }
+// once a sleeve or disc picture is on the graphics card, its drawing canvas is let go: Safari counts every live canvas against one small budget
+function lean(t) { t.onUpdate = () => { const im = t.image; if (im && im.width > 4 && im.getContext) setTimeout(() => { im.width = im.height = 0; }, 0); t.onUpdate = null; }; return t; }
 function tex(c, rep, srgb = true) {
   const t = new THREE.CanvasTexture(c); t.anisotropy = maxAniso;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -487,14 +489,14 @@ const btn = new THREE.Object3D(), BTN_Y = 0;          // kept for older code pat
 const spd = {'33': {key: new THREE.Object3D(), lamp: {material: {}}}, '45': {key: new THREE.Object3D(), lamp: {material: {}}}};
 const hits = [];                                     // the speed knob only shows the speed; the needle starts and stops the platter
 // a small push button on the front of the left speaker, like the button on powered speakers: it opens the settings
-// a small round control on the front of each speaker, below the grille, like the button on powered speakers: either one opens the settings
+// one small round push button on the front of the plinth, bottom left: it opens the settings
 const setBtns = [], setHits = [], setMats = [new THREE.MeshPhysicalMaterial({color: '#0a0a0c', roughness: .45, metalness: .3}), new THREE.MeshPhysicalMaterial({color: '#1d1d21', metalness: 1, roughness: .3, roughnessMap: brushTex([1, 1], true)}), new THREE.MeshStandardMaterial({color: '#bdb8ae', roughness: .6})];
-for (const sx of [-1, 1]) {
-  const b = new THREE.Group(); b.position.set(sx * 34.5, 2.55, -3 + 19 / 2); b.rotation.x = Math.PI / 2; TT.add(b);
+for (const sx of [1]) {
+  const b = new THREE.Group(); b.position.set(-19.5, 3.55, 18); b.rotation.x = Math.PI / 2; TT.add(b);
   const bez = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.1, .16, 40), setMats[0]); bez.position.y = .08; b.add(bez);
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(.78, .8, .34, 40), setMats[1]); cap.position.y = .22; b.add(cap); b.userData.cap = cap;
   const dot = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .02, 12), setMats[2]); dot.position.set(0, .18, -.5); cap.add(dot);
-  const h = hitBox(4.5, 3.6, 3, sx * 34.5, 2.55, 7.2, 'settings'); h.userData.btn = b; setBtns.push(b); setHits.push(h);
+  const h = hitBox(4.5, 3.4, 3, -19.5, 3.55, 18.8, 'settings'); h.userData.btn = b; setBtns.push(b); setHits.push(h);
 }
 const setHit = setHits[0];
 let setT = 0;
@@ -562,7 +564,7 @@ armHit.userData.kind = 'arm';
   for (const sx of [-1, 1]) {
     const sp = new THREE.Group(); sp.position.set(sx * 34.5, 0, -3); TT.add(sp);
     const body = new THREE.Mesh(new RoundedBoxGeometry(SW, SH, SD, 4, .35), cab); body.position.y = SH / 2 + .6; body.castShadow = body.receiveShadow = true; sp.add(body);
-    const gB = 3.4;   // a strip of walnut below each grille for its button
+    const gB = 0;
     const grille = new THREE.Mesh(new RoundedBoxGeometry(SW - 1.4, SH - 1.4 - gB, .6, 3, .2), cloth); grille.position.set(0, SH / 2 + .6 + gB / 2, SD / 2 - .05); grille.castShadow = true; sp.add(grille);
     for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const ft = new THREE.Mesh(new THREE.CylinderGeometry(.8, .9, .6, 20), rubber); ft.position.set(fx * (SW / 2 - 1.5), .3, fz * (SD / 2 - 1.5)); sp.add(ft); }
   } }
@@ -635,10 +637,10 @@ let cnt = [0, 0];
 R.forEach(r => { r.row = 0; r.col = r.i; r.side = 0; r.ms = 0; });
 function sizeOf(r) { return r.z === 1 ? 31 : r.z > .7 ? 25.4 : 17.8; }
 const sleeveMats = r => [
-  new THREE.MeshPhysicalMaterial({map: tex(frontCanvas(r)), roughness: .55, clearcoat: .25, clearcoatRoughness: .45}),
-  new THREE.MeshStandardMaterial({map: tex(backCanvas(r)), roughness: .7}),
+  new THREE.MeshPhysicalMaterial({map: lean(tex(frontCanvas(r))), roughness: .55, clearcoat: .25, clearcoatRoughness: .45}),
+  new THREE.MeshStandardMaterial({map: lean(tex(backCanvas(r))), roughness: .7}),
   paperMat, paperMat,
-  new THREE.MeshStandardMaterial({map: tex(spineCanvas(r)), roughness: .6}),
+  new THREE.MeshStandardMaterial({map: lean(tex(spineCanvas(r))), roughness: .6}),
   paperMat];
 R.forEach(r => {
   r.size = sizeOf(r);
@@ -654,9 +656,9 @@ R.forEach(r => {
 function faceHome(r) { const f = r.face, h = r.size / 2; return {pos: new THREE.Vector3(f.x, ROWB[0] + h * Math.cos(f.tilt) + .05, -24 + 1.2 + f.z - h * Math.sin(f.tilt)), rx: f.tilt}; }
 function facePose(r) { const p = faceHome(r); r.home = p.pos; r.mesh.position.copy(p.pos); r.mesh.rotation.set(p.rx, -Math.PI / 2, 0); r.mesh.scale.x = pulledScale(r); }
 function refreshCover(r) {
-  { const sm = r.mesh.material[4]; { const old = sm.map.image; sm.map.dispose(); if (old && old.width) old.width = old.height = 0; } sm.map = tex(spineCanvas(r)); sm.needsUpdate = true; }
-  const m = r.mesh.material[0]; { const old = m.map.image; m.map.dispose(); if (old && old.width) old.width = old.height = 0; } m.map = tex(frontCanvas(r)); m.needsUpdate = true;
-  { const b = r.mesh.material[1]; b.map.dispose(); b.map = tex(backCanvas(r)); b.needsUpdate = true; }
+  { const sm = r.mesh.material[4]; { const old = sm.map.image; sm.map.dispose(); if (old && old.width) old.width = old.height = 0; } sm.map = lean(tex(spineCanvas(r))); sm.needsUpdate = true; }
+  const m = r.mesh.material[0]; { const old = m.map.image; m.map.dispose(); if (old && old.width) old.width = old.height = 0; } m.map = lean(tex(frontCanvas(r))); m.needsUpdate = true;
+  { const b = r.mesh.material[1]; { const old = b.map.image; b.map.dispose(); if (old && old.width) old.width = old.height = 0; } b.map = lean(tex(backCanvas(r))); b.needsUpdate = true; }
 }
 // real covers bundled with the page (covers/<id>.jpg); a photo the user picked still wins
 function loadCovers() {
@@ -729,7 +731,7 @@ const sheen = new THREE.Mesh(new THREE.CircleGeometry(15.15, 96), sheenMat); she
 const sheenB = sheen.clone(); sheenB.rotation.x = Math.PI / 2; sheenB.position.y = -.17; discG.add(sheenB);
 let roomEnv = null;
 const discPrep = new Map();
-function discMats(r) { const mk = side => new THREE.MeshPhysicalMaterial({map: tex(discCanvas(r, side)), roughness: .32, metalness: .05, clearcoat: .8, clearcoatRoughness: .1, envMap: roomEnv || null, envMapIntensity: 1}); const m = [mk(0), mk(1)]; try { m.forEach(x => renderer.initTexture(x.map)); } catch (e) {} return m; }
+function discMats(r) { const mk = side => new THREE.MeshPhysicalMaterial({map: lean(tex(discCanvas(r, side))), roughness: .32, metalness: .05, clearcoat: .8, clearcoatRoughness: .1, envMap: roomEnv || null, envMapIntensity: 1}); const m = [mk(0), mk(1)]; try { m.forEach(x => renderer.initTexture(x.map)); } catch (e) {} return m; }
 function dropMats(m) { for (const x of m) { const im = x.map.image; x.map.dispose(); x.dispose(); if (im && im.width) im.width = im.height = 0; } }
 function prepDisc(r) { if (!r || discPrep.has(r.id) || discM.userData.id === r.id) return;
   if (!r.face) for (const [k, m] of [...discPrep]) { const o = R.find(x => x.id === k); if (!o || !o.face) { dropMats(m); discPrep.delete(k); } }   // one waiting record at a time, plus the favorites
@@ -803,16 +805,17 @@ async function startMusic(r) {
     if (my !== seq || !playing) return;
     if (!r.al) { note = 'This record is not on Spotify.'; ui(); return; }
     if (r.ms < sideStart(r) || r.ms >= sideEnd(r)) r.ms = sideStart(r);
-    sentMs = r.ms; sentAt = performance.now(); lastCmd = Infinity; await sp.play(r.al, r.ms).finally(() => { lastCmd = performance.now(); });   // the grace period runs from when Spotify took the command
+    sentMs = r.ms; sentAt = performance.now(); lastCmd = Infinity; await sp.play(r.al, r.ms).finally(() => { lastCmd = performance.now(); }); spFailed = false;   // the grace period runs from when Spotify took the command
   } catch (e) {
     note = e.code === 'nodevice' ? 'Spotify is asleep on this device. Open the Spotify app for a moment, come back, and set the needle down again.'
       : e.status === 403 ? 'Spotify playback needs a Premium account.' : e.status === 401 ? 'Spotify signed out. Connect it again in settings.'
       : e.status === 404 ? 'Spotify could not find this device. Open the Spotify app for a moment, then set the needle down again.'
       : 'Spotify did not start (' + (e.status || 'no connection') + '). Set the needle down to try again.';
-    sp.noteError(note);
+    sp.noteError(note); spFailed = true;
     ui();
   }
 }
+let spFailed = false;
 async function stopMusic(r) {
   const my = ++seq; playing = false;
   if (external) { external = false; return; }       // already paused in Spotify
@@ -826,7 +829,7 @@ async function stopMusic(r) {
 // follow Spotify: its position moves the arm, and a pause, play or skip made in Spotify
 // (the app, the lock screen, Control Center) is mirrored on the turntable
 async function poll(r) {
-  if (!r.al || !sp.signedIn()) return;
+  if (!r.al || !sp.signedIn() || spFailed) return;
   const asked = performance.now();
   const s = await sp.state(r.al);
   if (lastCmd > asked - 500) return;                // this answer may predate our latest command
@@ -1219,7 +1222,7 @@ $('sp').onclick = e => { e.preventDefault(); sp.signIn(); };
 addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (phase !== 'shelf') putBack(); else if (zoomHalf !== null) zoomOut(); });
 
 /* ---------- loop ---------- */
-let last = performance.now(), focusD = -1, aoK = 0, shTail = 0;
+let last = performance.now(), focusD = -1, aoK = 0, shTail = 0, fpsN = 0, fpsMax = 0, fpsT = performance.now();
 let perfT = 0, perfN = 0, shadowTick = 0, lastSh = NaN, slowQ = false;
 function frame(now) {
   const realDt = Math.min(1, (now - last) / 1000), dt = Math.min(.05, realDt); last = now;
@@ -1248,6 +1251,7 @@ function frame(now) {
   // focus pulls smoothly like a real lens instead of snapping when the shot changes; shelf shots focus on the spines
   const fT = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz)); focusD = focusD < 0 ? fT : focusD + (fT - focusD) * Math.min(1, dt * 3.5); bokeh.uniforms.focus.value = focusD;
   film.uniforms.t.value = (now % 10000) / 1000;
+  fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const el = document.getElementById('fps') || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x'; fpsN = 0; fpsMax = 0; fpsT = now; }
   renderer.info.reset(); composer.render(); lastInfo.calls = renderer.info.render.calls; lastInfo.triangles = renderer.info.render.triangles; requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
@@ -1297,6 +1301,7 @@ function lightPreset(n, save) { if (!LIGHTS[n]) return; lightName = n; const P =
   if (roomEnv) captureRoom(); }
 photoPass(); lightPreset(lightName);
 Object.assign(window.recordRoom, {setLighting: n => lightPreset(n, true), lighting: () => lightName, lightings: () => Object.entries(LIGHTS).map(([id, L]) => ({id, name: L.name}))});
+window.__rrCanvasMB = () => { let px = 0; for (const w of window.__cv || []) { const c = w.deref(); if (c) px += c.width * c.height; } return px; };
 window.__rr = {spine: i => { const r = R[i]; const v = r.mesh.localToWorld(new THREE.Vector3(0, r.size * .25, r.size / 2)); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, idx: id => R.findIndex(r => r.id === id), playRow: (side, k) => playTrack(cur, {side, k}), covers: () => R.filter(r => r.img).length, light: lightPreset, discTex: id => discCanvas(R.find(r => r.id === id), 0).toDataURL(), back: id => backCanvas(R.find(r => r.id === id)).toDataURL(), rowXY: i => { const r = cur, q = r.backRows[i], u = (q.x0 + q.x1) / 2, v = (q.y0 + q.y1) / 2; const pt = new THREE.Vector3(-r.th / 2, (.5 - v) * r.size, (u - .5) * r.size); r.mesh.localToWorld(pt); pt.project(camera); return [(pt.x + 1) / 2 * innerWidth, (1 - pt.y) / 2 * innerHeight]; }, curXY: () => { const v = cur.mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, curtains: () => curtains(), slow: k => { M = k; }, mats: () => ({acrylic, discM, sheenMat, renderer, discG, sheen, sheenB, scene}), armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : kind === 'settings' ? setHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, stylus: () => [cur && cur.k, cur && cur.ms, armTheta, stylusR(armTheta)], restXY: () => { const th = ARM_REST, v = new THREE.Vector3(PIV.x - (L - 3) * Math.cos(th), PIV.y + 3.4, PIV.z + (L - 3) * Math.sin(th)).add(TT.position); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, platterXY: f => { const R0 = 15.2 * (cur.z === 1 ? 1 : cur.z > .7 ? .83 : .58), rr = lerp(R0 * .93, Math.max(5.6, R0 * .44), f); const th = thetaFor(rr); const v = new THREE.Vector3(PIV.x - (L - 3) * Math.cos(th), PIV.y + 3.4, PIV.z + (L - 3) * Math.sin(th)).add(TT.position); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
 // test hook: does the disc pass through a sleeve wall, or a moving sleeve through a shelved one?
 { const inv = new THREE.Matrix4(), q = new THREE.Vector3();
