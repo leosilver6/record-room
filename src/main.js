@@ -319,7 +319,7 @@ function discCanvas(r, side) {
   x.strokeStyle = `${lw}.05)`; for (let k = 0; k < 4; k++) { x.beginPath(); x.arc(C, C, IN - 4 - k * 5, 0, 7); x.stroke(); }
   x.strokeStyle = `${lw}.1)`; x.beginPath(); x.arc(C, C, S * .497, 0, 7); x.stroke();
   // dust and light scuffs, more on the older pressings
-  for (let i = 0; i < (old ? 160 : 0); i++) { const a = R2() * 7, rr = S * (.2 + R2() * .28); x.fillStyle = `rgba(255,255,255,${.1 + R2() * .2})`; x.fillRect(C + Math.cos(a) * rr, C + Math.sin(a) * rr, .6 + R2() * 1.2, .6 + R2() * 1.2); }
+  for (let i = 0; i < 0; i++) { const a = R2() * 7, rr = S * (.2 + R2() * .28); x.fillStyle = `rgba(255,255,255,${.1 + R2() * .2})`; x.fillRect(C + Math.cos(a) * rr, C + Math.sin(a) * rr, .6 + R2() * 1.2, .6 + R2() * 1.2); }
   for (let i = 0; i < (old ? 10 : 0); i++) { const a = R2() * 7, rr = S * (.22 + R2() * .25); x.strokeStyle = `rgba(255,255,255,${.05 + R2() * .07})`; x.lineWidth = .6; x.beginPath(); x.arc(C, C, rr, a, a + .2 + R2() * .5); x.stroke(); }
   // the label: cover colour, a fine printed ring, big title, artist beneath, side letter
   const LR = S * .165, lab = labelPalette(r);
@@ -339,7 +339,7 @@ function discCanvas(r, side) {
   const SANS = '"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif';
   const fit = (text, w, size, y, min = 10) => { let s2 = size; do { x.font = `${w} ${s2}px ${SANS}`; s2--; } while (x.measureText(text).width > chord(y) && s2 > min); x.fillText(text, C, C + y); };
   // the title sits wholly above the spindle hole: its last line ends clear of the collar
-  const HOLE = 30, room = LR * .78 - HOLE; let fs = 46, ls;
+  const HOLE = 60, room = LR * .8 - HOLE; let fs = 46, ls;
   for (; fs > 16; fs -= 2) { x.font = `800 ${fs}px ${SANS}`; ls = wrap(x, r.t, LR * 1.25); if (ls.length <= 3 && ls.length * fs * 1.02 <= room) break; }
   const lastY = -HOLE - fs * .55;
   ls.forEach((l, i) => fit(l, '800', fs, lastY - (ls.length - 1 - i) * fs * 1.02));
@@ -375,9 +375,9 @@ function box(w, h, d, mat, x, y, z, rad = .7) {
 // a floating walnut ledge on the wall (hidden brackets), records standing between two walnut bookends
 const BOOKEND_H = 17, LEDGE_D = 34, LEDGE_FRONT = -24 + LEDGE_D;      // wall is at z -24
 // one long ledge: the record row on the left, a few favourites standing face-out on the right
-const SHX = -24, LEDGE_L = -53, LEDGE_R = 53;
+const SHX = -24, LEDGE_L = -62, LEDGE_R = 62;
 // two favourites stand face-out; which two is a per-device setting (window.recordRoom.setFavorites)
-const FACE_SLOTS = [{x: 12, z: 1.6, tilt: -.1}, {x: 31, z: 0, tilt: -.075}];
+const FACE_SLOTS = [{x: 13, z: 0, tilt: -.075}, {x: 46, z: 0, tilt: -.075}];
 function loadFavs() { try { const f = JSON.parse(localStorage.getItem('rr-favorites')); if (Array.isArray(f) && f.length === 2 && f.every(id => D.some(d => d[0] === id))) return f; } catch (e) {} return ['abb', 'fol']; }
 let FAVS = loadFavs(); const FACE = {}; FAVS.forEach((id, i) => { FACE[id] = FACE_SLOTS[i]; });
 { const lw = walnut.clone(); lw.map = boardTex('#6a3f25', 'rgba(24,10,3,'); lw.roughness = .7; lw.specularIntensity = .3; lw.envMapIntensity = .12;   // grain running the length of the board; oiled, not glossy   // the underside sits in shadow, not lit by the bright probe
@@ -555,7 +555,7 @@ armHit.userData.kind = 'arm';
 
 // a pair of walnut bookshelf speakers either side of the deck, black cloth grilles, like Leo's own setup
 { const cab = new THREE.MeshPhysicalMaterial({map: woodTex('#6a3f25', 'rgba(20,8,2,', [1, 1], false), roughness: .45, clearcoat: .25, clearcoatRoughness: .25, envMap: scene.environment, envMapIntensity: .3});
-  const clothC = canvas(256, 256), cx = clothC.getContext('2d'); cx.fillStyle = '#121213'; cx.fillRect(0, 0, 256, 256);
+  const clothC = canvas(256, 256), cx = clothC.getContext('2d'); cx.fillStyle = '#1d1d20'; cx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 256; i += 2) { cx.fillStyle = 'rgba(255,255,255,.035)'; cx.fillRect(i, 0, 1, 256); cx.fillStyle = 'rgba(0,0,0,.35)'; cx.fillRect(0, i, 256, 1); }
   const cloth = new THREE.MeshStandardMaterial({map: tex(clothC, [6, 10]), color: '#ffffff', roughness: .95});
   const SW = 15, SH = 27, SD = 19;
@@ -759,7 +759,7 @@ const VIEWS = {
 };
 let viewName = 'shelf', cs = VIEWS.shelf(), yaw = 0, pitch = 0, tYaw = 0, tPitch = 0, zf = 1, tZf = 1;
 function resize() {
-  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); film.uniforms.px.value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio())); camera.aspect = w / h; camera.updateProjectionMatrix();
+  const rc = renderer.domElement.getBoundingClientRect(), w = Math.round(rc.width) || innerWidth, h = Math.round(rc.height) || innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); film.uniforms.px.value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio())); camera.aspect = w / h; camera.updateProjectionMatrix();
   if (!camTween) cs = VIEWS[viewName]();
 }
 addEventListener('resize', resize);
@@ -1269,10 +1269,10 @@ function captureRoom() {
   scene.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m && m.isMeshPhysicalMaterial && (m.clearcoat > 0 || m.transmission > 0)) { m.envMap = env; m.needsUpdate = true; } });
 }
 // lighting: a per-device choice in settings (window.recordRoom.setLighting). Daylight is the default.
-const lamp = new THREE.PointLight('#ffb36b', 0, 0, 2); lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.radius = 8; lamp.shadow.bias = -.002; lamp.shadow.normalBias = .4; lamp.shadow.camera.near = 2; lamp.shadow.camera.far = 600; lamp.visible = false; scene.add(lamp);
+const lamp = new THREE.PointLight('#ffbd84', 0, 0, 2); lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.radius = 8; lamp.shadow.bias = -.002; lamp.shadow.normalBias = .4; lamp.shadow.camera.near = 2; lamp.shadow.camera.far = 600; lamp.visible = false; scene.add(lamp);
 const LIGHTS = {
   daylight: {name: 'Daylight', win: 45, key: ['#fff3e6', 1.7, [-150, 150, 260], 6], hemi: ['#d4dae4', '#5a4332', .55], fill: ['#dfe6f0', .5], spot: 0, exp: .95, env: .6},
-  evening: {name: 'Evening lamp', win: 30, key: ['#9fb2d6', .18, [-170, 150, 170], 6], hemi: ['#55607a', '#3a2516', .12], fill: ['#7d8db0', .1], spot: 0, lamp: [95, 120, 95, 90000], exp: .8, env: .25, vig: .5},
+  evening: {name: 'Evening lamp', win: 30, key: ['#a3b5d8', .26, [-170, 150, 170], 6], hemi: ['#5c6884', '#3a2719', .2], fill: ['#8191b4', .18], spot: 0, lamp: [95, 120, 95, 85000], exp: .86, env: .3, vig: .48},
   sun: {name: 'Afternoon sun', win: 7, key: ['#ffcf98', 2.7, [-220, 140, 210], 3], hemi: ['#b9c7e0', '#5a3a24', .28], fill: ['#a9bee0', .28], spot: 0, exp: .8, env: .45},
   studio: {name: 'Studio', win: 22}};
 const L0 = {key: [key.color.getHexString(), key.intensity, key.position.toArray(), key.shadow.radius], hemi: [hemi.color.getHexString(), hemi.groundColor.getHexString(), hemi.intensity], fill: [fill.color.getHexString(), fill.intensity], spot: spot.intensity, exp: renderer.toneMappingExposure, env: scene.environmentIntensity, vig: film.uniforms.v.value};

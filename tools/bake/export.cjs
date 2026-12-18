@@ -9,7 +9,7 @@ const {chromium} = require('playwright'); const fs = require('fs'); const path =
   await p.goto('http://127.0.0.1:4173/?bake=export', {timeout: 180000});
   await p.waitForFunction(() => !document.getElementById('load') && window.__rrBake, null, {timeout: 240000});
   await p.waitForTimeout(1500);
-  await p.evaluate(() => { const d = window.__rrDev; window.__snap = window.__rrBake.snapshot(d.scene, d.R); });
+  await p.evaluate(() => { const d = window.__rrDev; window.__snap = window.__rrBake.snapshot(d.scene, d.R); setInterval(() => window.__rrBake.markMoved(d, window.__snap), 50); });
   const st = () => p.evaluate(() => __rr.state());
   const until = async (fn, ms = 120000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const s = await st(); if (fn(s)) return s; await p.waitForTimeout(400); } return st(); };
   const k = await p.evaluate(() => __rr.idx('bew'));
@@ -25,6 +25,7 @@ const {chromium} = require('playwright'); const fs = require('fs'); const path =
   const res = await p.evaluate(async () => { const d = window.__rrDev, r = await window.__rrBake.run(d, window.__snap); let bin = ''; const u = r.glb; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return {b64: btoa(bin), meta: r.meta}; });
   fs.writeFileSync(path.join(out, 'room.glb'), Buffer.from(res.b64, 'base64'));
   fs.writeFileSync(path.join(out, 'meta.json'), JSON.stringify(res.meta, null, 1));
+  console.log('moved during play', await p.evaluate(() => window.__snap.filter(s => s.moved).length));
   console.log('static pieces', res.meta.static.length, 'groups', res.meta.keys.length, 'fingerprint', res.meta.fingerprint, 'errors', errs);
   await b.close();
 })();

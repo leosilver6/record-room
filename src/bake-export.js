@@ -13,13 +13,19 @@ function matState(m) { return [].concat(m.material).map(x => x ? [x.color && x.c
 function visibleChain(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
 
 // static = drawn, opaque, and exactly where it was (and looking the same) after a full play-through
+// called often during the play-through: anything that moves at any moment (the arm, the platter, the lid) is never baked,
+// even if it ends where it started
+export function markMoved(dev, snap) {
+  const {scene, R} = dev; scene.updateMatrixWorld(true);
+  roomMeshes(scene, R).forEach((m, i) => { const s = snap[i]; if (s && !s.moved && (s.m !== m.matrixWorld.toArray().map(v => +v.toFixed(4)).join(',') || s.mat !== matState(m) || !visibleChain(m))) s.moved = true; });
+}
 export function staticSet(dev, snap) {
   const {scene, R} = dev; scene.updateMatrixWorld(true);
   const all = roomMeshes(scene, R), out = [];
   all.forEach((m, i) => {
     const mats = [].concat(m.material);
     if (!visibleChain(m) || mats.some(x => !x || x.transparent || x.opacity < 1 || x.visible === false || x.isShaderMaterial || x.transmission > 0 || x.colorWrite === false || x.metalness > .5)) return;
-    const s = snap[i]; if (!s) return;
+    const s = snap[i]; if (!s || s.moved) return;
     if (s.m !== m.matrixWorld.toArray().map(v => +v.toFixed(4)).join(',') || s.mat !== matState(m)) return;
     out.push(i);
   });
