@@ -9,6 +9,7 @@ from mathutils import Vector
 glb, meta_p, out = sys.argv[1], sys.argv[2], sys.argv[3]
 SIZE = int(sys.argv[4]) if len(sys.argv) > 4 else 2048
 SAMPLES = int(sys.argv[5]) if len(sys.argv) > 5 else 96
+ONLY = sys.argv[6].split(',') if len(sys.argv) > 6 else None   # rebake just these modes (the UV layout comes out the same)
 meta = json.load(open(meta_p))
 os.makedirs(out, exist_ok=True)
 
@@ -86,7 +87,7 @@ def setup(P):
         d = math.dist(s['pos'], s['target']); k = d ** (2 - s.get('decay', 2)) * (max(0.0, 1 - (d / s['distance']) ** 4) ** 2 if s.get('distance') else 1)
         add_light('SPOT', 'spot', s['color'], s['intensity'] * 4 * math.pi * k, s['pos'], s['target'], spot_size=2 * s['angle'], spot_blend=s['penumbra'], shadow_soft_size=8)
     if P.get('lamp'):
-        l = P['lamp']; add_light('POINT', 'lamp', l['color'], l['intensity'] * 4 * math.pi, l['pos'], None, shadow_soft_size=6)
+        l = P['lamp']; add_light('POINT', 'lamp', l['color'], l['intensity'] * 4 * math.pi, l['pos'], None, shadow_soft_size=16)
     h = P['hemi']   # hemisphere light: irradiance = colour x intensity, so the sky's radiance is that over pi; the room's light probe adds a little
     world(h['sky'], h['ground'], h['intensity'] / math.pi + P.get('env', 0) * .25)
 
@@ -128,6 +129,7 @@ def soften(a, mask, r=2):
 
 info = {'size': SIZE, 'presets': {}}
 for name, P in meta['lights'].items():
+    if ONLY and name not in ONLY: continue
     setup(P)
     img.pixels.foreach_set(np.zeros(SIZE * SIZE * 4, np.float32))
     bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, margin=6, margin_type='EXTEND', use_clear=True)

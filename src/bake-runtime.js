@@ -14,7 +14,12 @@ export function groupKey(mat, keys) {
   return k;
 }
 // fingerprint of the room: if the furniture changes, an old bake is not used
-export function fingerprint(all, idx) { let h = 0; for (const i of idx) { const g = all[i] && all[i].geometry; h = (h * 31 + i * 7 + (g && g.attributes.position ? g.attributes.position.count : 0)) >>> 0; } return idx.length + '-' + h; }
+export function fingerprint(all, idx) {
+  let h = 0;
+  for (const i of idx) { const m = all[i], g = m && m.geometry; h = (h * 31 + i * 7 + (g && g.attributes.position ? g.attributes.position.count : 0)) >>> 0;
+    if (m) { m.updateWorldMatrix(true, false); const e = m.matrixWorld.elements; for (const k of [0, 5, 10, 12, 13, 14]) h = (h * 31 + Math.round(e[k] * 10)) >>> 0; } }   // where it stands and its size count too
+  return idx.length + '-' + h;
+}
 // the material of each key, in the order the export met them
 export function keyMaterials(all, idx) {
   const keys = new Map(), first = new Map();
