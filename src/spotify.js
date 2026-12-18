@@ -1,9 +1,10 @@
 // Spotify sign-in (PKCE, so only the public client ID is needed), album lookup and playback.
-// Playback always goes out of the Spotify app on the same account (Spotify Connect).
+// Music plays right inside Record Room (Spotify's Web Playback SDK) wherever the browser can,
+// and otherwise out of the Spotify app on the same device (Spotify Connect).
 import {SPOTIFY_IDS, SEARCH} from './data.js';
 
 const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || '';
-const SCOPES = 'user-read-private user-read-playback-state user-modify-playback-state';
+const SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state';
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');   // must match the Redirect URI in the Spotify dashboard exactly
 const API = 'https://api.spotify.com/v1';
 const store = {
@@ -19,18 +20,31 @@ const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(
 export async function signIn() {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-  const state = b64url(crypto.getRandomValues(new Uint8Array(12)));
+  // in the Home Screen app, the sign-in can come back in Safari instead (separate storage on iPhone and iPad),
+  // so the state then carries what Safari needs to finish it and hand the result back to the app
+  const state = (standalone() ? 'sa.' : '') + b64url(crypto.getRandomValues(new Uint8Array(12))) + (standalone() ? '.' + verifier : '');
   localStorage.setItem('rr-pkce', JSON.stringify({verifier, state}));   // localStorage survives the hop through the Spotify app on phones
   const q = new URLSearchParams({client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES, code_challenge_method: 'S256', code_challenge: challenge, state});
   location.assign('https://accounts.spotify.com/authorize?' + q);
 }
 export function signOut() { tok = null; store.set('sp-token', null); }
+export const standalone = () => !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
+export let handoff = false;
+// moving the sign-in from Safari to the Home Screen app (they do not share storage on iPhone and iPad)
+export async function copyForApp() { await navigator.clipboard.writeText('record-room-spotify:' + btoa(JSON.stringify(tok))); }
+export async function pasteFromSafari() {
+  const t = (await navigator.clipboard.readText() || '').trim();
+  if (!t.startsWith('record-room-spotify:')) return false;
+  const j = JSON.parse(atob(t.slice(20))); if (!j || !j.refresh) return false;
+  tok = {...j, exp: 0}; store.set('sp-token', tok); try { await navigator.clipboard.writeText(''); } catch (e) {}
+  return true;
+}
 
 async function tokenRequest(params) {
   const r = await fetch('https://accounts.spotify.com/api/token', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams({client_id: CLIENT_ID, ...params})});
   if (!r.ok) { let d = ''; try { d = (await r.json()).error_description || ''; } catch (e) {} throw new Error('token ' + r.status + (d ? ': ' + d : '')); }
   const j = await r.json();
-  tok = {access: j.access_token, refresh: j.refresh_token || (tok && tok.refresh), exp: Date.now() + (j.expires_in - 60) * 1000};
+  tok = {access: j.access_token, refresh: j.refresh_token || (tok && tok.refresh), exp: Date.now() + (j.expires_in - 60) * 1000, scope: j.scope || (tok && tok.scope) || ''};
   store.set('sp-token', tok); return tok.access;
 }
 // finish the sign-in redirect, if this page load is one
@@ -41,9 +55,13 @@ export async function handleRedirect() {
   const saved = JSON.parse(localStorage.getItem('rr-pkce') || 'null');
   history.replaceState(null, '', REDIRECT); localStorage.removeItem('rr-pkce');
   if (err) return 'Spotify said: ' + err.replace(/_/g, ' ') + '.';
-  if (!saved || saved.state !== p.get('state')) return 'Spotify sign-in lost its place. Tap Connect Spotify again.';
-  try { await tokenRequest({grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: saved.verifier}); return null; }
+  const st = p.get('state') || '', carried = st.startsWith('sa.') ? st.split('.')[2] : null;
+  const verifier = saved && saved.state === st ? saved.verifier : carried;
+  if (!verifier) return 'Spotify sign-in lost its place. Tap Connect Spotify again.';
+  try { await tokenRequest({grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: verifier}); }
   catch (e) { return 'Spotify sign-in failed (' + e.message + ').'; }
+  if (carried && !standalone()) { handoff = true; return 'Spotify is connected here in Safari. To finish in the Home Screen app, open settings, tap Copy for the app, then open the app and tap Paste in its settings.'; }
+  return null;
 }
 async function accessToken() {
   if (!signedIn()) return null;
@@ -105,37 +123,85 @@ function albumMs(al, track, pos) {
 // Record Room picks the Spotify device on this phone, iPad or computer and sends it play, pause and seek.
 const kind = () => /iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) ? 'Tablet'
   : /iPhone|iPod|Android/.test(navigator.userAgent) ? 'Smartphone' : 'Computer';
-export function warmUp() { if (signedIn()) enterApp(); }
-export function unlock() {}
-let devCache = null;                                 // {id, at}: the device found a moment ago, so pressing play is a single request
+/* in the page: Spotify's own player, when this browser can play Spotify's protected audio (not iPhone or iPad Safari) */
+const canStream = () => signedIn() && / ?streaming ?/.test(' ' + (tok.scope || '') + ' ');
+export const needsReconnect = () => signedIn() && !canStream();   // signed in before in-page playback existed
+let sdkPlayer = null, sdkDevice = null, sdkLoading = null, sdkFailed = store.get('sdk-failed') === navigator.userAgent, sdkState = null;
+function loadSdk() {
+  if (sdkLoading) return sdkLoading;
+  if (!canStream() || sdkFailed || typeof window === 'undefined') return Promise.resolve(null);
+  sdkLoading = new Promise(res => {
+    let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+    window.onSpotifyWebPlaybackSDKReady = () => {
+      const p = new window.Spotify.Player({name: 'Record Room', getOAuthToken: cb => accessToken().then(cb), volume: .85});
+      p.addListener('ready', ({device_id}) => { sdkPlayer = p; sdkDevice = device_id; fin(device_id); });
+      p.addListener('not_ready', () => { sdkDevice = null; });
+      p.addListener('player_state_changed', st => { sdkState = st ? {at: performance.now(), st} : null; });
+      p.addListener('initialization_error', () => { markSdkFailed(); fin(null); });   // this browser cannot play Spotify audio
+      for (const ev of ['authentication_error', 'account_error']) p.addListener(ev, () => fin(null));
+      p.addListener('playback_error', () => {});
+      p.addListener('autoplay_failed', () => { lastErr = 'Tap the record player once more to let sound play.'; });
+      p.connect().then(ok => { if (!ok) fin(null); });
+    };
+    const sc = document.createElement('script'); sc.src = 'https://sdk.scdn.co/spotify-player.js'; sc.onerror = () => fin(null); document.head.appendChild(sc);
+    setTimeout(() => fin(null), 9000);
+  });
+  return sdkLoading;
+}
+function markSdkFailed() { sdkFailed = true; sdkDevice = null; store.set('sdk-failed', navigator.userAgent); try { sdkPlayer && sdkPlayer.disconnect(); } catch (e) {} sdkPlayer = null; }
+export function warmUp() { if (signedIn()) { enterApp(); loadSdk(); } }
+// called on every tap, so browsers that need a touch before sound (Safari) allow it
+export function unlock() { try { if (sdkPlayer && sdkPlayer.activateElement) sdkPlayer.activateElement(); } catch (e) {} }
+if (typeof document !== 'undefined') for (const ev of ['pointerdown', 'touchend', 'keydown']) document.addEventListener(ev, unlock, {capture: true, passive: true});
+const inPage = () => !!(sdkPlayer && sdkDevice);
+let devCache = null, devName = '', lastErr = '', seen = [];   // what settings shows under Spotify                                 // {id, at}: the device found a moment ago, so pressing play is a single request
 async function findDevice() {
   const j = await api('/me/player/devices');
-  const list = ((j && j.devices) || []).filter(x => !x.is_restricted);
+  const list = ((j && j.devices) || []).filter(x => !x.is_restricted); seen = list.map(x => x.name + ' (' + x.type + ')');
   const last = store.get('device');
-  const pick = list.find(x => x.type === kind() && x.id === last) || list.find(x => x.type === kind() && x.is_active)
-    || list.find(x => x.type === kind()) || list.find(x => x.is_active) || list.find(x => x.id === last) || list[0];
+  // only the Spotify app on this same kind of device (this iPad, this phone, this computer): never a speaker, TV or another device
+  const mine = list.filter(x => x.type === kind());
+  const pick = mine.find(x => x.id === last) || mine.find(x => x.is_active) || mine[0];
   if (pick) store.set('device', pick.id);
-  devCache = pick ? {id: pick.id, at: Date.now()} : null;
+  devCache = pick ? {id: pick.id, at: Date.now()} : null; devName = pick ? pick.name : '';
   return pick ? pick.id : null;
 }
 async function device() { return devCache && Date.now() - devCache.at < 90000 ? devCache.id : findDevice(); }
+export const noteError = m => { lastErr = m; };
+export const status = () => ({device: inPage() ? 'Record Room (right here)' : devName, seen: seen.slice(), error: lastErr, reconnect: needsReconnect(), inPage: inPage()});
+export async function refreshDevices() { try { await findDevice(); } catch (e) { lastErr = 'Could not reach Spotify (' + (e.status || 'no connection') + ').'; } return status(); }
 // called when a record comes off the shelf, so the album and the device are ready before the needle drops
-export function prepare() { if (signedIn() && !(devCache && Date.now() - devCache.at < 60000)) findDevice().catch(() => {}); }
+export function prepare() { if (!signedIn()) return; loadSdk(); if (!inPage() && !(devCache && Date.now() - devCache.at < 60000)) findDevice().catch(() => {}); }
 
 // play an album from a position (in ms from the start of the whole album)
 export async function play(al, ms) {
+  const {i: ti, pos: tp} = locate(al, ms);
+  if (!sdkFailed && canStream()) {
+    const d = sdkDevice || await Promise.race([loadSdk(), new Promise(r => setTimeout(() => r(null), 2500))]);
+    if (d && sdkDevice) {
+      try {
+        sdkState = null;
+        await api('/me/player/play?device_id=' + sdkDevice, {method: 'PUT', body: JSON.stringify({context_uri: al.uri, offset: {position: ti}, position_ms: Math.floor(tp)})});
+        const t0 = performance.now();
+        while (performance.now() - t0 < 5000) { if (sdkState && sdkState.st && !sdkState.st.paused && sdkState.st.track_window.current_track) { store.set('ours', al.uri); lastErr = ''; return; } await new Promise(r => setTimeout(r, 150)); }
+        if (!sdkState) markSdkFailed();   // Spotify took the order but this browser never made a sound: use the Spotify app from now on
+        else { store.set('ours', al.uri); lastErr = ''; return; }
+      } catch (e) { if (e.status === 403 || e.status === 401) throw e; }
+    }
+  }
   const dev = await device();
   if (!dev) throw Object.assign(new Error('no device'), {code: 'nodevice'});
   const {i, pos} = locate(al, ms);
   const body = JSON.stringify({context_uri: al.uri, offset: {position: i}, position_ms: Math.floor(pos)});
   try { await api('/me/player/play?device_id=' + dev, {method: 'PUT', body}); }
   catch (e) { if (e.status !== 404 || !devCache) throw e; devCache = null; const d2 = await findDevice(); if (!d2) throw Object.assign(new Error('no device'), {code: 'nodevice'}); await api('/me/player/play?device_id=' + d2, {method: 'PUT', body}); }   // the remembered device went away: look again once
-  store.set('ours', al.uri);
+  store.set('ours', al.uri); lastErr = '';
 }
-export async function pause() { try { await api('/me/player/pause', {method: 'PUT'}); } catch (e) {} }
+export async function pause() { try { if (inPage()) { await sdkPlayer.pause(); return; } await api('/me/player/pause', {method: 'PUT'}); } catch (e) {} }
 // what Spotify is doing now: {ms, paused}, with ms null when another album is playing; null if unknown
 export async function state(al) {
   try {
+    if (inPage()) { const s = await sdkPlayer.getCurrentState(); if (s && s.track_window.current_track) return {ms: albumMs(al, s.track_window.current_track, s.position), paused: s.paused}; }
     const j = await api('/me/player'); if (!j || !j.item) return null;
     return {ms: albumMs(al, j.item, j.progress_ms), paused: !j.is_playing};
   } catch (e) { return null; }

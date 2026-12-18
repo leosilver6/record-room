@@ -27,8 +27,12 @@ export function initMenu() {
     panel.replaceChildren(
       $('div', {class: 'mh'}, $('b', {}, 'Record Room'), $('button', {class: 'x', 'aria-label': 'Close', on: {click: () => open(false)}}, '×')),
       section('Spotify', sp.hasClientId() ? (sp.signedIn()
-        ? row($('span', {}, 'Connected'), $('button', {on: {click: () => { sp.signOut(); render(); }}}, 'Disconnect'))
-        : row($('span', {}, 'Not connected'), $('button', {on: {click: () => sp.signIn()}}, 'Connect'))) : $('span', {}, 'No Spotify app set up.')),
+        ? $('div', {}, row($('span', {}, 'Connected'), $('button', {on: {click: () => { sp.signOut(); render(); }}}, 'Disconnect')),
+            !sp.standalone() && /iPhone|iPad/.test(navigator.userAgent + (navigator.maxTouchPoints > 1 ? 'iPad' : '')) ? row($('span', {}, 'Use this sign-in in the Home Screen app'), $('button', {on: {click: e => sp.copyForApp().then(() => { e.target.textContent = 'Copied'; })}}, 'Copy for the app')) : '',
+            spStatus())
+        : $('div', {}, row($('span', {}, 'Not connected'), $('button', {on: {click: () => sp.signIn()}}, 'Connect')),
+            sp.standalone() ? row($('span', {}, 'Connected in Safari already?'), $('button', {on: {click: e => sp.pasteFromSafari().then(ok => { if (ok) { sp.warmUp(); render(); } else e.target.textContent = 'Nothing to paste'; }).catch(() => { e.target.textContent = 'Could not paste'; })}}, 'Paste')) : ''))
+      : $('span', {}, 'No Spotify app set up.')),
       section('Display', row($('label', {for: 'awk'}, 'Keep the screen on while playing'),
         Object.assign($('input', {type: 'checkbox', id: 'awk'}), {checked: awakeOn(), onchange: e => localStorage.setItem('rr-awake', e.target.checked ? 'on' : 'off')})), lightPicker()),
       section('Favorites', $('p', {class: 'note'}, 'These two stand face-out on the ledge.'), ...favPickers(recs)),
@@ -37,6 +41,16 @@ export function initMenu() {
         $('button', {class: 'rm', 'aria-label': 'Remove ' + r.t, title: 'Remove', on: {click: () => { remove(edits, r.id); }}}, '✕'))))),
       (edits.removed.length || edits.added.length) ? $('button', {class: 'reset', on: {click: () => { saveEdits({removed: [], added: []}); dirty = true; render(); }}}, 'Restore the original 28 records') : ''
     );
+  }
+  function spStatus() {
+    const box = $('div', {class: 'note'}, 'Checking Spotify…');
+    sp.refreshDevices().then(st => box.replaceChildren(
+      st.reconnect ? $('div', {}, 'Connect again once so music can play right here in Record Room. ', $('button', {on: {click: () => sp.signIn()}}, 'Reconnect')) : '',
+      $('div', {}, st.device ? 'Plays on: ' + st.device : 'No Spotify device is awake right now.'),
+      st.error ? $('div', {}, 'Last problem: ' + st.error) : '',
+      st.seen.length > 1 ? $('div', {}, 'Spotify sees: ' + st.seen.join(', ')) : '',
+      st.device ? '' : $('a', {href: 'spotify:', class: 'open'}, 'Open the Spotify app')));
+    return box;
   }
   function lightPicker() {
     const rr = window.recordRoom; if (!rr || !rr.lightings) return '';
