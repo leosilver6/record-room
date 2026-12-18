@@ -65,6 +65,8 @@ const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight); gtao.blendInt
 gtao.updateGtaoMaterial({radius: 6, distanceExponent: 1.5, thickness: 4, scale: 1.2, samples: matchMedia('(pointer: coarse)').matches ? 8 : 16}); composer.insertPass(gtao, 1);
 // shadows are redrawn only while something moves (and now and then), not every frame
 renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; let shF = 0;
+const SHADOWS = /[?&]shadows=1/.test(location.search);   // light shadows and contact shadows
+if (!SHADOWS) renderer.shadowMap.enabled = false;
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 renderer.info.autoReset = false; window.__rrInfo = () => ({calls: lastInfo.calls, triangles: lastInfo.triangles}); const lastInfo = {calls: 0, triangles: 0};
 
@@ -673,7 +675,7 @@ async function reveal() {
   const dv = discG.visible; try { if (!cur) { const f = R.find(r => r.face) || R[0]; setDisc(f); } discG.visible = true; } catch (e) {}
   try { if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera); } catch (e) {}
   discG.visible = dv;
-  try { const ge = gtao.enabled; gtao.enabled = true; renderer.shadowMap.needsUpdate = true; composer.render(); gtao.enabled = false; composer.render(); gtao.enabled = ge; } catch (e) {}   // contact shadows built now, not the first time the room goes still
+  try { const ge = gtao.enabled; gtao.enabled = SHADOWS; renderer.shadowMap.needsUpdate = true; composer.render(); gtao.enabled = false; composer.render(); gtao.enabled = ge; } catch (e) {}   // contact shadows built now, not the first time the room goes still
   await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(res))));
   const l = $('load'); if (l) l.remove();
   document.body.classList.add('ready');
@@ -1242,7 +1244,7 @@ function frame(now) {
   if (phase === 'ready' && !busy && cur) { const tgt = armPlay(cur); armTheta += (tgt - armTheta) * Math.min(1, dt * .9);   // a skip glides over a few seconds
     if (!cueUp) armUp = ARM_DOWN + (playing ? .015 * Math.sin(ang) + .015 : 0); applyArm(); }
   applyCam();
-  { const still = !tweens.length && !armDrag && !down; aoK += ((still ? 1 : 0) - aoK) * Math.min(1, dt * (still ? 3 : 8)); gtao.blendIntensity = aoK; gtao.enabled = aoK > .02; }
+  { const still = !tweens.length && !armDrag && !down; aoK += ((still ? 1 : 0) - aoK) * Math.min(1, dt * (still ? 3 : 8)); gtao.blendIntensity = aoK; gtao.enabled = SHADOWS && aoK > .02; }
   // focus pulls smoothly like a real lens instead of snapping when the shot changes; shelf shots focus on the spines
   const fT = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz)); focusD = focusD < 0 ? fT : focusD + (fT - focusD) * Math.min(1, dt * 3.5); bokeh.uniforms.focus.value = focusD;
   film.uniforms.t.value = (now % 10000) / 1000;
