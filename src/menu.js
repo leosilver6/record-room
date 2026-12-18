@@ -34,7 +34,9 @@ export function initMenu() {
             sp.standalone() ? row($('span', {}, 'Connected in Safari already?'), $('button', {on: {click: e => sp.pasteFromSafari().then(ok => { if (ok) { sp.warmUp(); render(); } else e.target.textContent = 'Nothing to paste'; }).catch(() => { e.target.textContent = 'Could not paste'; })}}, 'Paste')) : ''))
       : $('span', {}, 'No Spotify app set up.')),
       section('Display', row($('label', {for: 'awk'}, 'Keep the screen on while playing'),
-        Object.assign($('input', {type: 'checkbox', id: 'awk'}), {checked: awakeOn(), onchange: e => localStorage.setItem('rr-awake', e.target.checked ? 'on' : 'off')})), lightPicker()),
+        Object.assign($('input', {type: 'checkbox', id: 'awk'}), {checked: awakeOn(), onchange: e => localStorage.setItem('rr-awake', e.target.checked ? 'on' : 'off')})), lightPicker(),
+        row($('label', {for: 'fpsm'}, 'Show frame rate'),
+          Object.assign($('input', {type: 'checkbox', id: 'fpsm'}), {checked: localStorage.getItem('rr-fps') === 'on', onchange: e => localStorage.setItem('rr-fps', e.target.checked ? 'on' : 'off')}))),
       section('Favorites', $('p', {class: 'note'}, 'These two stand face-out on the ledge.'), ...favPickers(recs)),
       section(`Collection (${recs.length})`, addBox(edits), recs.length ? $('p', {class: 'note'}, 'Changes appear on the shelf when you close this menu.') : '', $('ul', {class: 'list'}, ...recs.map(r => $('li', {},
         $('span', {}, $('b', {}, r.t), ' ', $('small', {}, r.a)),

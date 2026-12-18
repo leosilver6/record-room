@@ -65,7 +65,7 @@ const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight); gtao.blendInt
 gtao.updateGtaoMaterial({radius: 6, distanceExponent: 1.5, thickness: 4, scale: 1.2, samples: matchMedia('(pointer: coarse)').matches ? 8 : 16}); composer.insertPass(gtao, 1);
 // shadows are redrawn only while something moves (and now and then), not every frame
 renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; let shF = 0;
-const SHADOWS = !/[?&]shadows=0/.test(location.search);   // light shadows and contact shadows; ?shadows=0 turns them off to compare
+let SHADOWS = !/[?&]shadows=0/.test(location.search);   // light shadows and contact shadows; ?shadows=0 turns them off to compare
 if (!SHADOWS) renderer.shadowMap.enabled = false;
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 renderer.info.autoReset = false; window.__rrInfo = () => ({calls: lastInfo.calls, triangles: lastInfo.triangles}); const lastInfo = {calls: 0, triangles: 0};
@@ -666,6 +666,7 @@ function loadCovers() {
 }
 // the room stays behind the loading card until every cover, texture and shader is ready, so nothing appears half drawn
 async function reveal() {
+  try { await Promise.race([window.__rrBakeReady, new Promise(res => setTimeout(res, 15000))]); } catch (e) {}   // the baked room is in before the room shows
   try { await loadCovers(); } catch (e) {}
   try { R.forEach(r => r.mesh.material.forEach(m => m.map && renderer.initTexture(m.map))); } catch (e) {}
   try { await Promise.race([new Promise(res => { const chk = () => Object.values(PHOTOS).every(P => P.ok) ? res() : setTimeout(chk, 50); chk(); }), new Promise(res => setTimeout(res, 12000))]); } catch (e) {}   // the photo wood, wall and felt are in before the room shows
@@ -1250,7 +1251,7 @@ function frame(now) {
   // focus pulls smoothly like a real lens instead of snapping when the shot changes; shelf shots focus on the spines
   const fT = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz)); focusD = focusD < 0 ? fT : focusD + (fT - focusD) * Math.min(1, dt * 3.5); bokeh.uniforms.focus.value = focusD;
   film.uniforms.t.value = (now % 10000) / 1000;
-  fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const el = document.getElementById('fps') || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x'; fpsN = 0; fpsMax = 0; fpsT = now; }
+  fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); const el = !on ? {} : cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x'; fpsN = 0; fpsMax = 0; fpsT = now; }
   renderer.info.reset(); composer.render(); lastInfo.calls = renderer.info.render.calls; lastInfo.triangles = renderer.info.render.triangles; requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
@@ -1327,3 +1328,45 @@ window.__rr = {spine: i => { const r = R[i]; const v = r.mesh.localToWorld(new T
   window.__rr.away = () => R.filter(r => r.mesh.position.distanceTo(r.home) > .3).map(r => r.id);
   window.__rr.restOverlap = () => { const out = []; for (const m of R) for (const o of R) { if (o === m) continue; const g = m.mesh.geometry; g.computeBoundingBox(); const b = g.boundingBox; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, 0, b.max.y]) for (const z of [b.min.z, 0, b.max.z]) { const p = new THREE.Vector3(x * .98, y * .98, z * .98).applyMatrix4(m.mesh.matrixWorld); if (inside(o, p, 0)) out.push(m.id + '>' + o.id); } } return [...new Set(out)]; };
 }
+
+if (/[?&]bake=export/.test(location.search)) {
+  window.__rrDev = {scene, THREE, R, renderer, camera, KEYS, LIGHTS, lightPreset, key, hemi, fill, spot, lamp, lighting: () => lightName};
+  import('./bake-export.js').then(m => { window.__rrBake = m; });
+}
+
+window.__rrBakeReady = (async () => {
+  if (/[?&](bake=|shadows=live)/.test(location.search)) return;
+  const base = import.meta.env.BASE_URL + 'bake/';
+  try {
+    const info = await (await fetch(base + 'bake.json', {cache: 'no-cache'})).json();
+    const BR = await import('./bake-runtime.js');
+    scene.updateMatrixWorld(true);
+    const all = BR.roomMeshes(scene, R);
+    if (BR.fingerprint(all, info.static) !== info.fingerprint || info.static.some(i => !all[i] || [].concat(all[i].material).some(m => !m || m.transparent || m.transmission > 0 || m.metalness > .5))) { console.warn('baked light skipped: the room changed since the bake'); return; }
+    const [{GLTFLoader}, gl] = await Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), null]);
+    const tl = new THREE.TextureLoader(), maps = {};
+    const lm = n => maps[n] || (maps[n] = tl.loadAsync(base + 'lm-' + n + '.png').then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.channel = 1; t.anisotropy = 4; renderer.initTexture(t); return t; }));
+    const [g, first] = await Promise.all([new GLTFLoader().loadAsync(base + 'room.glb'), lm(lightName)]);
+    const src = BR.keyMaterials(all, info.static), mats = [], root = new THREE.Group(); root.name = 'baked';
+    g.scene.updateMatrixWorld(true);
+    g.scene.traverse(o => {
+      if (!o.isMesh) return;
+      const key = o.name.replace(/[._]\d+$/, ''), sm = src.get(key);
+      let map = null;
+      if (sm && sm.map) { map = sm.map.clone(); map.offset.set(0, 0); map.repeat.set(1, 1); map.rotation = 0; map.center.set(0, 0); map.matrixAutoUpdate = true; for (const P of Object.values(PHOTOS)) if (P.all.includes(sm.map)) P.all.push(map); }
+      const m = new THREE.MeshBasicMaterial({map, vertexColors: !!o.geometry.attributes.color, lightMap: first, lightMapIntensity: Math.PI * info.presets[lightName].scale, side: THREE.DoubleSide});
+      mats.push(m);
+      const mesh = new THREE.Mesh(o.geometry, m); mesh.applyMatrix4(o.matrixWorld); mesh.name = 'baked-' + key; mesh.matrixAutoUpdate = false; mesh.updateMatrix(); root.add(mesh);
+    });
+    if (!mats.length) return;
+    for (const i of info.static) all[i].visible = false;   // still there for taps (the raycaster ignores visibility)
+    scene.add(root);
+    SHADOWS = false; renderer.shadowMap.enabled = false; gtao.enabled = false;
+    scene.traverse(o => { if (o.isLight && o.shadow) o.castShadow = false; if (o.isMesh) for (const m of [].concat(o.material)) if (m) m.needsUpdate = true; });
+    // clear glass without the refraction pass: refraction redraws the whole room a second time every frame
+    scene.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m && m.transmission > 0) { const edge = m.thickness > 1; m.transmission = 0; m.transparent = true; m.depthWrite = false; m.opacity = edge ? .45 : .2; m.color.set(edge ? '#4f6560' : '#1a252b'); m.envMapIntensity = edge ? .35 : .7; m.needsUpdate = true; } });
+    const set = n => { if (!info.presets[n]) return; lm(n).then(t => { if (lightName !== n) return; for (const m of mats) { m.lightMap = t; m.lightMapIntensity = Math.PI * info.presets[n].scale; } }); };
+    const lp0 = lightPreset; lightPreset = (n, save) => { lp0(n, save); set(lightName); };
+    window.__rrBaked = {meshes: root.children.length, hidden: info.static.length, mats, set};
+  } catch (e) { console.warn('baked light skipped', e); }
+})();
