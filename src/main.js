@@ -668,7 +668,7 @@ function loadCovers() {
 }
 // the room stays behind the loading card until every cover, texture and shader is ready, so nothing appears half drawn
 async function reveal() {
-  try { await Promise.race([window.__rrBakeReady, new Promise(res => setTimeout(res, 15000))]); } catch (e) {}   // the baked room is in before the room shows
+  try { await Promise.race([window.__rrBakeReady, new Promise(res => setTimeout(res, 45000))]); } catch (e) {}   // the baked room is in before the room shows (the loading card waits, so live light never flashes first)
   try { await loadCovers(); } catch (e) {}
   try { R.forEach(r => r.mesh.material.forEach(m => m.map && renderer.initTexture(m.map))); } catch (e) {}
   try { await Promise.race([new Promise(res => { const chk = () => Object.values(PHOTOS).every(P => P.ok) ? res() : setTimeout(chk, 50); chk(); }), new Promise(res => setTimeout(res, 12000))]); } catch (e) {}   // the photo wood, wall and felt are in before the room shows
@@ -1342,7 +1342,7 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
     DECOR.add(new THREE.Mesh(mergeGeometries(bodies), new THREE.MeshStandardMaterial({vertexColors: true, roughness: .9})));
     SOLID.push(box(STACK.x - 9.6, TOP, STACK.z - 9.6, STACK.x + 9.6, TOP + 1.5, STACK.z + 9.6)); }
   // --- the record brush, like Leo's: a rounded light-wood handle with a black velvet pad on top (it rests pad up, as his does) ---
-  const BR = {x: 33.5, z: 55.2, ry: -.42};
+  const BR = {x: 26.5, z: 57.2, ry: -.18};   // beside the deck's right front corner, clear of the leaning Polaroid so it never reads as its stand
   { const g = new THREE.Group(); g.position.set(BR.x, TOP, BR.z); g.rotation.y = BR.ry; DECOR.add(g);
     const wc = document.createElement('canvas'); wc.width = 512; wc.height = 128; { const x = wc.getContext('2d'); const gr = x.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, '#d9a066'); gr.addColorStop(.5, '#c98a4e'); gr.addColorStop(1, '#d49a5e'); x.fillStyle = gr; x.fillRect(0, 0, 512, 128);
       for (let i = 0; i < 70; i++) { const y = R() * 128, a = .05 + R() * .12; x.strokeStyle = R() < .5 ? `rgba(120,64,24,${a})` : `rgba(255,220,170,${a})`; x.lineWidth = .6 + R() * 1.6; x.beginPath(); x.moveTo(0, y); for (let u = 0; u <= 512; u += 32) x.lineTo(u, y + Math.sin(u / 70 + i) * (2 + R() * 2)); x.stroke(); } }
@@ -1495,7 +1495,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = Math.random().toString(36).slice(2, 8);
+const BUILD_ID = '6b250015';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
