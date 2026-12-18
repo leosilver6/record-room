@@ -177,6 +177,7 @@ export function prepare() { if (!signedIn()) return; loadSdk(); if (!inPage() &&
 
 // play an album from a position (in ms from the start of the whole album)
 export async function play(al, ms) {
+  clearTimeout(holdTimer); holding = false;
   const {i: ti, pos: tp} = locate(al, ms);
   if (!sdkFailed && canStream()) {
     const d = sdkDevice || await Promise.race([loadSdk(), new Promise(r => setTimeout(() => r(null), 2500))]);
@@ -199,12 +200,38 @@ export async function play(al, ms) {
   catch (e) { if (e.status !== 404 || !devCache) throw e; devCache = null; const d2 = await findDevice(); if (!d2) throw Object.assign(new Error('no device'), {code: 'nodevice'}); await api('/me/player/play?device_id=' + d2, {method: 'PUT', body}); }   // the remembered device went away: look again once
   store.set('ours', al.uri); lastErr = '';
 }
-export async function pause() { try { if (inPage()) { await sdkPlayer.pause(); return; } await api('/me/player/pause', {method: 'PUT'}); } catch (e) {} }
+// iPhone and iPad suspend the Spotify app a little while after it pauses, and then it drops off Spotify Connect, so the next
+// album would need Spotify opened again. While Record Room is open, a lifted needle plays silence instead of pausing: the
+// Spotify app stays awake and the next album starts straight away. A real pause follows after a while, or when Record Room is left.
+const SILENCE = 'spotify:track:0XycH5D4znCfJIBeYt3upG';   // "30 Minutes of Silence"
+let holdTimer = null, holding = false;
+const realPause = () => { clearTimeout(holdTimer); holding = false; return api('/me/player/pause', {method: 'PUT'}).catch(() => {}); };
+export async function pause() {
+  try {
+    if (inPage()) { await sdkPlayer.pause(); return; }
+    const dev = appleMobile && store.get('device');
+    if (dev && document.visibilityState === 'visible') {
+      try {
+        await api('/me/player/play?device_id=' + dev, {method: 'PUT', body: JSON.stringify({uris: [SILENCE]})});
+        holding = true; clearTimeout(holdTimer); holdTimer = setTimeout(realPause, 20 * 60000); return;
+      } catch (e) {}
+    }
+    await realPause();
+  } catch (e) {}
+}
+export const isHolding = () => holding;
+// leaving Record Room with the needle up: stop the silence now (keepalive lets the request finish as the app closes)
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'hidden' || !holding) return;
+  clearTimeout(holdTimer); holding = false;
+  if (tok && tok.access) fetch(API + '/me/player/pause', {method: 'PUT', keepalive: true, headers: {Authorization: 'Bearer ' + tok.access}}).catch(() => {});
+});
 // what Spotify is doing now: {ms, paused}, with ms null when another album is playing; null if unknown
 export async function state(al) {
   try {
     if (inPage()) { const s = await sdkPlayer.getCurrentState(); if (s && s.track_window.current_track) return {ms: albumMs(al, s.track_window.current_track, s.position), paused: s.paused}; }
     const j = await api('/me/player'); if (!j || !j.item) return null;
+    if (j.item.uri === SILENCE) return {ms: null, paused: true};   // our own silence while the needle is up
     return {ms: albumMs(al, j.item, j.progress_ms), paused: !j.is_playing};
   } catch (e) { return null; }
 }
@@ -218,7 +245,7 @@ export function enterApp() {
   entering = (async () => {
     try {
       const j = await api('/me/player');
-      if (j && j.is_playing) {
+      if (j && j.is_playing && !(j.item && j.item.uri === SILENCE)) {
         const ctx = j.context && j.context.uri;
         if (!ctx || ctx !== store.get('ours')) await pause();
       }
