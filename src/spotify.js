@@ -125,10 +125,13 @@ const kind = () => /iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints
   : /iPhone|iPod|Android/.test(navigator.userAgent) ? 'Smartphone' : 'Computer';
 /* in the page: Spotify's own player, when this browser can play Spotify's protected audio (not iPhone or iPad Safari) */
 const canStream = () => signedIn() && / ?streaming ?/.test(' ' + (tok.scope || '') + ' ');
-export const needsReconnect = () => signedIn() && !canStream() && !appleMobile;   // signed in before in-page playback existed
-// iPhone and iPad Safari cannot play Spotify's protected audio (it may even report playing while silent), so they never try
+export const needsReconnect = () => signedIn() && !canStream() && playHere();   // signed in before in-page playback existed
+// Music plays right inside Record Room (Spotify's in-page player) wherever the browser allows it, iPad and iPhone included;
+// otherwise, or when Leo picks it in Settings, through the Spotify app on this device
 const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
-let sdkPlayer = null, sdkDevice = null, sdkLoading = null, sdkFailed = appleMobile || store.get('sdk-failed') === navigator.userAgent, sdkState = null;
+export function playHere() { return store.get('play-in') !== 'app'; }
+export function setPlayHere(on) { store.set('play-in', on ? 'here' : 'app'); if (on) { store.set('sdk-failed', ''); sdkFailed = false; sdkLoading = null; loadSdk(); } else { sdkFailed = true; try { sdkPlayer && sdkPlayer.disconnect(); } catch (e) {} sdkPlayer = null; sdkDevice = null; sdkLoading = null; } }
+let sdkPlayer = null, sdkDevice = null, sdkLoading = null, sdkFailed = !playHere() || store.get('sdk-failed') === navigator.userAgent, sdkState = null;
 function loadSdk() {
   if (sdkLoading) return sdkLoading;
   if (!canStream() || sdkFailed || typeof window === 'undefined') return Promise.resolve(null);
@@ -186,7 +189,11 @@ export async function play(al, ms) {
         sdkState = null;
         await api('/me/player/play?device_id=' + sdkDevice, {method: 'PUT', body: JSON.stringify({context_uri: al.uri, offset: {position: ti}, position_ms: Math.floor(tp)})});
         const t0 = performance.now();
-        while (performance.now() - t0 < 5000) { if (sdkState && sdkState.st && !sdkState.st.paused && sdkState.st.track_window.current_track) { store.set('ours', al.uri); lastErr = ''; return; } await new Promise(r => setTimeout(r, 150)); }
+        let nudged = false;
+        while (performance.now() - t0 < 6000) {
+          // iPhone and iPad: Spotify hands the album over paused, and the in-page player has to be told to start
+          if (!nudged && sdkState && sdkState.st && sdkState.st.paused && sdkState.st.track_window.current_track) { nudged = true; try { sdkPlayer.activateElement && sdkPlayer.activateElement(); await sdkPlayer.resume(); } catch (e) {} }
+          if (sdkState && sdkState.st && !sdkState.st.paused && sdkState.st.track_window.current_track) { store.set('ours', al.uri); lastErr = ''; return; } await new Promise(r => setTimeout(r, 150)); }
         if (!sdkState) markSdkFailed();   // Spotify took the order but this browser never made a sound: use the Spotify app from now on
         else { store.set('ours', al.uri); lastErr = ''; return; }
       } catch (e) { if (e.status === 403 || e.status === 401) throw e; }

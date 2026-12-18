@@ -390,7 +390,7 @@ function bookend(x, side) {                            // an L-shaped walnut boo
   const ft = new THREE.Mesh(new RoundedBoxGeometry(6, .5, 13, 2, .1), bookendMat); ft.position.set(side * 2.8, ROWB[0] + .25, LEDGE_FRONT - 10); ft.castShadow = ft.receiveShadow = true; g.add(ft); return g;
 }
 bookend(SHX - W_IN / 2 - .7, -1);
-const rightEnd = bookend(SHX + W_IN / 2, 1);   // feet point outward so nothing passes through the records
+const rightEnd = bookend(SHX + W_IN / 2, 1); rightEnd.traverse(o => { if (o.isMesh) o.userData.live = true; });   // feet point outward so nothing passes through the records
 
 const table = new THREE.Group(); scene.add(table);
 function tbox(w, h, d, mat, x, y, z, rad = .4) { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, rad), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; table.add(m); return m; }
@@ -492,14 +492,14 @@ const spd = {'33': {key: new THREE.Object3D(), lamp: {material: {}}}, '45': {key
 const hits = [];                                     // the speed knob only shows the speed; the needle starts and stops the platter
 // a small push button on the front of the left speaker, like the button on powered speakers: it opens the settings
 // one slim push key set into the front of the plinth, centred on its left side, like the function key on a real deck: it opens the settings
-const setBtns = [], setHits = [], setMats = [new THREE.MeshPhysicalMaterial({color: '#070708', roughness: .6, metalness: .1}), new THREE.MeshPhysicalMaterial({color: '#1b1b1f', metalness: .9, roughness: .34, roughnessMap: brushTex([1, 1], false)})];
+const setBtns = [], setHits = [], setMats = [new THREE.MeshPhysicalMaterial({color: '#070708', roughness: .6, metalness: .1}), new THREE.MeshPhysicalMaterial({color: '#7a7a82', metalness: .35, roughness: .32, clearcoat: .5, clearcoatRoughness: .2, roughnessMap: brushTex([1, 1], false)})];
 { const b = new THREE.Group(); b.position.set(-16.5, 4.5, 18); b.rotation.x = Math.PI / 2; TT.add(b);
   const well = new THREE.Mesh(new RoundedBoxGeometry(3.9, .1, 1.35, 2, .04), setMats[0]); well.position.y = .03; b.add(well);   // the dark slot it sits in
-  const cap = new THREE.Mesh(new RoundedBoxGeometry(3.5, .26, 1.0, 3, .1), setMats[1]); cap.position.y = .13; b.add(cap); cap.userData.noCast = well.userData.noCast = true; b.userData.cap = cap;
+  const cap = new THREE.Mesh(new RoundedBoxGeometry(3.5, .26, 1.0, 3, .1), setMats[1]); cap.position.y = .22; cap.userData.live = true; b.add(cap); cap.userData.noCast = well.userData.noCast = true; b.userData.cap = cap;
   const h = hitBox(6, 3.4, 3, -16.5, 4.5, 18.8, 'settings'); h.userData.btn = b; setBtns.push(b); setHits.push(h); }
 const setHit = setHits[0];
 let setT = 0;
-function settingsTap(o) { const now = performance.now(); if (now - setT < 450) return; setT = now; press(((o && o.userData.btn) || setBtns[0]).userData.cap, .13, .1); const f = window.recordRoom && window.recordRoom.openSettings; if (typeof f === 'function') f(); }
+function settingsTap(o) { const now = performance.now(); if (now - setT < 450) return; setT = now; press(((o && o.userData.btn) || setBtns[0]).userData.cap, .22, .14); const f = window.recordRoom && window.recordRoom.openSettings; if (typeof f === 'function') f(); }
 const led2 = {material: {}};
 // 45 adapter in its well
 ttm(new THREE.CylinderGeometry(1.9, 1.9, .9, 48), alu, -19.4, 7.45, -14.2);
@@ -1495,7 +1495,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b250015';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6b257d0a';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
