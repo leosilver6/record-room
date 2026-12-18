@@ -390,7 +390,7 @@ function bookend(x, side) {                            // an L-shaped walnut boo
   const ft = new THREE.Mesh(new RoundedBoxGeometry(6, .5, 13, 2, .1), bookendMat); ft.position.set(side * 2.8, ROWB[0] + .25, LEDGE_FRONT - 10); ft.castShadow = ft.receiveShadow = true; g.add(ft); return g;
 }
 bookend(SHX - W_IN / 2 - .7, -1);
-const rightEnd = bookend(SHX + W_IN / 2, 1);   // feet point outward so nothing passes through the records
+const rightEnd = bookend(SHX + W_IN / 2, 1); rightEnd.traverse(o => { if (o.isMesh) o.userData.live = true; });   // feet point outward so nothing passes through the records
 
 const table = new THREE.Group(); scene.add(table);
 function tbox(w, h, d, mat, x, y, z, rad = .4) { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, rad), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; table.add(m); return m; }
@@ -1495,7 +1495,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b250015';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6b2576aa';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
