@@ -24,7 +24,7 @@ export function staticSet(dev, snap) {
   const all = roomMeshes(scene, R), out = [];
   all.forEach((m, i) => {
     const mats = [].concat(m.material);
-    if (!visibleChain(m) || mats.some(x => !x || x.transparent || x.opacity < 1 || x.visible === false || x.isShaderMaterial || x.transmission > 0 || x.colorWrite === false || x.metalness > .5)) return;
+    if (m.isInstancedMesh || m.userData.live || !visibleChain(m) || mats.some(x => x.alphaTest > 0 || !x || x.transparent || x.opacity < 1 || x.visible === false || x.isShaderMaterial || x.transmission > 0 || x.colorWrite === false || x.metalness > .5)) return;
     const s = snap[i]; if (!s || s.moved) return;
     if (s.m !== m.matrixWorld.toArray().map(v => +v.toFixed(4)).join(',') || s.mat !== matState(m)) return;
     out.push(i);
@@ -49,7 +49,7 @@ export function pieces(dev, sel) {
       const uv = g.attributes.uv ? g.attributes.uv.array.slice(s0 * 2, s1 * 2) : new Float32Array(cnt * 2);
       if (mat.map) { mat.map.updateMatrix(); const e = mat.map.matrix.elements; for (let k = 0; k < uv.length; k += 2) { const x = uv[k], y = uv[k + 1]; uv[k] = e[0] * x + e[3] * y + e[6]; uv[k + 1] = e[1] * x + e[4] * y + e[7]; } }
       pg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      const c = mat.color || new THREE.Color(1, 1, 1), col = new Float32Array(cnt * 3); for (let k = 0; k < cnt; k++) { col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b; }
+      const c = mat.color || new THREE.Color(1, 1, 1), col = new Float32Array(cnt * 3); for (let k = 0; k < cnt; k++) { col[k * 3] = c.r / 4; col[k * 3 + 1] = c.g / 4; col[k * 3 + 2] = c.b / 4; /* stored at a quarter: glTF colours stop at 1 and the lighter walnut goes past it */ }
       pg.setAttribute('color', new THREE.BufferAttribute(col, 3));
       pg.applyMatrix4(m.matrixWorld);
       const key = groupKey(mat, keys);
