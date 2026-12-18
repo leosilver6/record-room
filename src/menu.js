@@ -37,6 +37,7 @@ export function initMenu() {
         Object.assign($('input', {type: 'checkbox', id: 'awk'}), {checked: awakeOn(), onchange: e => localStorage.setItem('rr-awake', e.target.checked ? 'on' : 'off')})), lightPicker(),
         row($('label', {for: 'fpsm'}, 'Show frame rate'),
           Object.assign($('input', {type: 'checkbox', id: 'fpsm'}), {checked: localStorage.getItem('rr-fps') === 'on', onchange: e => localStorage.setItem('rr-fps', e.target.checked ? 'on' : 'off')}))),
+      section('Polaroids', $('p', {class: 'note'}, 'Tap a card to choose a photo. Photos stay on this device and are never uploaded.'), photoGrid()),
       section('Favorites', $('p', {class: 'note'}, 'These two stand face-out on the ledge.'), ...favPickers(recs)),
       section(`Collection (${recs.length})`, addBox(edits), recs.length ? $('p', {class: 'note'}, 'Changes appear on the shelf when you close this menu.') : '', $('ul', {class: 'list'}, ...recs.map(r => $('li', {},
         $('span', {}, $('b', {}, r.t), ' ', $('small', {}, r.a)),
@@ -69,6 +70,22 @@ export function initMenu() {
           if (!(live && live.setFavorites(g))) { saveFavorites(g); dirty = true; }       // moves on the ledge now, or after the menu closes
           render();
         }})));
+  }
+  function photoGrid() {
+    const grid = $('div', {class: 'pols'});
+    import('./polaroids.js').then(P => P.SLOTS.forEach(({cell, name}) => {
+      const pick = $('input', {type: 'file', accept: 'image/*', hidden: ''}), img = $('i', {});
+      const card = $('button', {class: 'pol', 'aria-label': 'Choose a photo for the card: ' + name, on: {click: () => pick.click()}}, img);
+      const rm = $('button', {class: 'rm', 'aria-label': 'Remove the photo: ' + name, title: 'Remove', hidden: ''}, '✕');
+      const show = blob => { if (img.dataset.u) URL.revokeObjectURL(img.dataset.u); if (blob) { img.dataset.u = URL.createObjectURL(blob); img.style.backgroundImage = `url(${img.dataset.u})`; } else { delete img.dataset.u; img.style.backgroundImage = ''; } rm.hidden = !blob; };
+      pick.addEventListener('change', async () => { const f = pick.files && pick.files[0]; pick.value = ''; if (!f) return;
+        card.classList.add('busy'); try { await P.setPhoto(cell, f); show(await P.getPhoto(cell)); } catch (e) { cap.textContent = 'Could not use that photo'; } card.classList.remove('busy'); });
+      rm.addEventListener('click', async () => { await P.clearPhoto(cell); show(null); });
+      const cap = $('small', {}, name);
+      grid.append($('div', {class: 'slot'}, card, rm, cap, pick));
+      P.getPhoto(cell).then(show);
+    }));
+    return grid;
   }
   function remove(edits, id) {
     if (edits.added.some(a => a.id === id)) edits.added = edits.added.filter(a => a.id !== id); else edits.removed.push(id);

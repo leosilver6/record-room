@@ -668,11 +668,12 @@ function loadCovers() {
 }
 // the room stays behind the loading card until every cover, texture and shader is ready, so nothing appears half drawn
 async function reveal() {
-  try { await Promise.race([window.__rrBakeReady, new Promise(res => setTimeout(res, 15000))]); } catch (e) {}   // the baked room is in before the room shows
+  try { await Promise.race([window.__rrBakeReady, new Promise(res => setTimeout(res, 45000))]); } catch (e) {}   // the baked room is in before the room shows (the loading card waits, so live light never flashes first)
   try { await loadCovers(); } catch (e) {}
   try { R.forEach(r => r.mesh.material.forEach(m => m.map && renderer.initTexture(m.map))); } catch (e) {}
   try { await Promise.race([new Promise(res => { const chk = () => Object.values(PHOTOS).every(P => P.ok) ? res() : setTimeout(chk, 50); chk(); }), new Promise(res => setTimeout(res, 12000))]); } catch (e) {}   // the photo wood, wall and felt are in before the room shows
   try { for (const P of Object.values(PHOTOS)) for (const t of P.all) renderer.initTexture(t); } catch (e) {}
+  try { await Promise.race([import('./polaroids.js').then(m => m.apply()), new Promise(res => setTimeout(res, 4000))]); } catch (e) {}   // his own Polaroid photos, from this device only
   try { R.filter(r => r.face).forEach(prepDisc); } catch (e) {}
   try { captureRoom(); } catch (e) {}
   const dv = discG.visible; try { if (!cur) { const f = R.find(r => r.face) || R[0]; setDisc(f); } discG.visible = true; } catch (e) {}
@@ -703,7 +704,7 @@ function restack(ms = 0, moving = null) {
     const cc = c(.5, .5), nh = new THREE.Vector3(cc[0], cc[1], r.z0);
     r.home = nh; r.lean = a;
     if (r === moving) continue;
-    if (ms) { const p0 = r.mesh.position.clone(), z0 = r.mesh.rotation.z; jobs.push(tw(ms + r.i * 12, p => { r.mesh.position.lerpVectors(p0, nh, p); r.mesh.rotation.z = lerp(z0, r.lean, p); }, t => 1 - Math.pow(1 - t, 3))); }
+    if (ms) { const p0 = r.mesh.position.clone(), z0 = r.mesh.rotation.z; jobs.push(tw(ms, p => { r.mesh.position.lerpVectors(p0, nh, p); r.mesh.rotation.z = lerp(z0, r.lean, p); }, t => 1 - Math.pow(1 - t, 3))); }
     else { r.mesh.position.copy(nh); r.mesh.rotation.z = r.lean; r.mesh.rotation.y = 0; }
   }
   lastCorners = prev; return Promise.all(jobs);
@@ -1151,7 +1152,7 @@ function showCap(r) { const c = $('cap'); if (!c) return; if (r) { c.firstChild.
 // slide it straight forward out of the stack, parallel to its neighbours and the side walls, so it never cuts into anything
 function liftTo(r, up) { const p0 = r.mesh.position.clone(), x1 = r.home.x, y1 = r.home.y, z1 = r.home.z + (up ? 6 : 0), tok = r.liftTok = (r.liftTok || 0) + 1;   // a newer lift or drop always wins, so a fast swipe never leaves one sticking out
   return tw(up ? 380 : 300, p => { if (tok !== r.liftTok) return; r.mesh.position.set(lerp(p0.x, x1, p), lerp(p0.y, y1, p), lerp(p0.z, z1, p)); }, out); }
-function liftRec(r) { if (lifted && lifted !== r) liftTo(lifted, false); lifted = r; liftTo(r, true); showCap(r); ui(); setTimeout(() => { if (lifted === r && !cur) prepDisc(r); }, 480); }   // drawn while it rests lifted, so the pull itself never stutters
+function liftRec(r) { if (lifted && lifted !== r) liftTo(lifted, false); lifted = r; liftTo(r, true); showCap(r); ui(); const prep = () => { if (lifted !== r || cur) return; if (down || tweens.length) { setTimeout(prep, 250); return; } prepDisc(r); }; setTimeout(prep, 480); }   // drawn while it rests lifted, so the pull itself never stutters
 function lower() { if (lifted) liftTo(lifted, false); lifted = null; showCap(null); }
 async function zoomTo() { if (busy) return; busy = true; zoomHalf = 0; ui(); await setView('shelfZ', 1100); busy = false; ui(); }
 async function zoomOut() { if (busy) return; busy = true; lower(); zoomHalf = null; ui(); await setView('shelf', 1000); busy = false; ui(); }
@@ -1229,8 +1230,8 @@ let perfT = 0, perfN = 0, shadowTick = 0, lastSh = NaN, slowQ = false, fastQ = 0
 function frame(now) {
   const realDt = Math.min(1, (now - last) / 1000), dt = Math.min(.05, realDt); last = now;
   if (!document.hidden && realDt < .5) { perfT += realDt; perfN++; if (perfT > 3) { const avg = perfT / perfN, pr = renderer.getPixelRatio(); if (avg > 1 / 40) { slowQ = true; fastQ = 0; } else if (avg < 1 / 56) fastQ++; else fastQ = 0; perfT = 0; perfN = 0; } }
-  if (!slowQ && fastQ >= 2 && !tweens.length && !camTween && !busy) { fastQ = 0; const top = Math.min(devicePixelRatio, 2), pr = renderer.getPixelRatio(); if (!bokeh.enabled) bokeh.enabled = true; else if (pr < top - .01) { renderer.setPixelRatio(Math.min(top, pr + .25)); resize(); } }
-  if (slowQ && !tweens.length && !camTween && !busy) { slowQ = false; const pr = renderer.getPixelRatio(); if (pr > 1.3) { renderer.setPixelRatio(Math.max(1.25, pr - .25)); resize(); } else if (bokeh.enabled) bokeh.enabled = false; }
+  if (!slowQ && fastQ >= 2 && !tweens.length && !camTween && !busy) { fastQ = 0; const top = Math.min(devicePixelRatio, 2), pr = renderer.getPixelRatio(); if (pr < top - .01) { renderer.setPixelRatio(Math.min(top, pr + .25)); resize(); } else if (!bokeh.enabled) bokeh.enabled = true; }
+  if (slowQ && !tweens.length && !camTween && !busy) { slowQ = false; const pr = renderer.getPixelRatio(); if (bokeh.enabled) bokeh.enabled = false; else if (pr > 1.3) { renderer.setPixelRatio(Math.max(1.25, pr - .25)); resize(); } }
   { const L = lamp.visible ? KEYS.concat([lamp]) : KEYS, N = L.length, mv = !!(tweens.length || armDrag), forced = renderer.shadowMap.needsUpdate; ++shF;
     if (mv) shTail = N; else if (shTail > 0) shTail--;
     let upd = null;
@@ -1254,7 +1255,7 @@ function frame(now) {
   // focus pulls smoothly like a real lens instead of snapping when the shot changes; shelf shots focus on the spines
   const fT = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz)); focusD = focusD < 0 ? fT : focusD + (fT - focusD) * Math.min(1, dt * 3.5); bokeh.uniforms.focus.value = focusD;
   film.uniforms.t.value = (now % 10000) / 1000;
-  fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); const el = !on ? {} : cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x'; fpsN = 0; fpsMax = 0; fpsT = now; }
+  fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); const el = !on ? {} : cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x · ' + (window.__rrBakeState || 'live'); fpsN = 0; fpsMax = 0; fpsT = now; }
   renderer.info.reset(); composer.render(); lastInfo.calls = renderer.info.render.calls; lastInfo.triangles = renderer.info.render.triangles; requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
@@ -1341,7 +1342,7 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
     DECOR.add(new THREE.Mesh(mergeGeometries(bodies), new THREE.MeshStandardMaterial({vertexColors: true, roughness: .9})));
     SOLID.push(box(STACK.x - 9.6, TOP, STACK.z - 9.6, STACK.x + 9.6, TOP + 1.5, STACK.z + 9.6)); }
   // --- the record brush, like Leo's: a rounded light-wood handle with a black velvet pad on top (it rests pad up, as his does) ---
-  const BR = {x: 33.5, z: 55.2, ry: -.42};
+  const BR = {x: 26.5, z: 57.2, ry: -.18};   // beside the deck's right front corner, clear of the leaning Polaroid so it never reads as its stand
   { const g = new THREE.Group(); g.position.set(BR.x, TOP, BR.z); g.rotation.y = BR.ry; DECOR.add(g);
     const wc = document.createElement('canvas'); wc.width = 512; wc.height = 128; { const x = wc.getContext('2d'); const gr = x.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, '#d9a066'); gr.addColorStop(.5, '#c98a4e'); gr.addColorStop(1, '#d49a5e'); x.fillStyle = gr; x.fillRect(0, 0, 512, 128);
       for (let i = 0; i < 70; i++) { const y = R() * 128, a = .05 + R() * .12; x.strokeStyle = R() < .5 ? `rgba(120,64,24,${a})` : `rgba(255,220,170,${a})`; x.lineWidth = .6 + R() * 1.6; x.beginPath(); x.moveTo(0, y); for (let u = 0; u <= 512; u += 32) x.lineTo(u, y + Math.sin(u / 70 + i) * (2 + R() * 2)); x.stroke(); } }
@@ -1369,7 +1370,7 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
       const m = new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2], 'YXZ')), new THREE.Vector3(1, 1, 1));
       const f = new THREE.PlaneGeometry(8.8, 10.7).translate(0, 0, .02), uv = f.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, ((cell % 3) + uv.getX(i)) / 3, 1 - (((cell / 3 | 0) + 1 - uv.getY(i)) / 2));
       fronts.push(f.applyMatrix4(m)); const b = new THREE.BoxGeometry(8.8, 10.7, .07).translate(0, 0, -.035); b.deleteAttribute('uv'); backs.push(b.applyMatrix4(m)); }
-    DECOR.add(Object.assign(new THREE.Mesh(mergeGeometries(fronts), new THREE.MeshPhysicalMaterial({color: '#ece5d3', roughness: .55, clearcoat: .6, clearcoatRoughness: .25})), {userData: {live: true}}));
+    DECOR.add(Object.assign(window.__rrPolFront = new THREE.Mesh(mergeGeometries(fronts), new THREE.MeshPhysicalMaterial({color: '#ece5d3', roughness: .55, clearcoat: .6, clearcoatRoughness: .25})), {userData: {live: true}}));
     DECOR.add(new THREE.Mesh(mergeGeometries(backs), new THREE.MeshStandardMaterial({color: '#e4e1d8', roughness: .8})));
     const tp = [[-64.3, 76.2, -23.78, .5], [-58, 69.6, -23.62, -.35], [53.4, 76.8, -23.78, .12]].map(([x, y, z, rz]) => new THREE.PlaneGeometry(3.2, 1.1).rotateZ(rz).translate(x, y, z));
     DECOR.add(new THREE.Mesh(mergeGeometries(tp), new THREE.MeshStandardMaterial({color: '#efe6c8', roughness: .9, transparent: true, opacity: .72}))); }
@@ -1494,19 +1495,21 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
+const BUILD_ID = '6b250015';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
-  if (/[?&](bake=|shadows=live)/.test(location.search)) return;
+  if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
   const base = import.meta.env.BASE_URL + 'bake/';
   try {
-    const info = await (await fetch(base + 'bake.json', {cache: 'no-cache'})).json();
+    const info = await (await fetch(base + 'bake.json?b=' + BUILD_ID, {cache: 'no-cache'})).json(), v = '?v=' + info.fingerprint;   // versioned: a bake kept from an older visit is never used
     const BR = await import('./bake-runtime.js');
     scene.updateMatrixWorld(true);
     const all = BR.roomMeshes(scene, R);
-    if (BR.fingerprint(all, info.static) !== info.fingerprint || info.static.some(i => !all[i] || [].concat(all[i].material).some(m => !m || m.transparent || m.transmission > 0 || m.metalness > .5 || m.alphaTest > 0) || all[i].isInstancedMesh || all[i].userData.live)) { console.warn('baked light skipped: the room changed since the bake'); return; }
+    if (BR.fingerprint(all, info.static) !== info.fingerprint || info.static.some(i => !all[i] || [].concat(all[i].material).some(m => !m || m.transparent || m.transmission > 0 || m.metalness > .5 || m.alphaTest > 0) || all[i].isInstancedMesh || all[i].userData.live)) { console.warn('baked light skipped: the room changed since the bake'); window.__rrBakeState = 'live (bake mismatch ' + info.fingerprint + ' vs ' + BR.fingerprint(all, info.static) + ')'; return; }
     const [{GLTFLoader}, gl] = await Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), null]);
     const tl = new THREE.TextureLoader(), maps = {};
-    const lm = n => maps[n] || (maps[n] = tl.loadAsync(base + 'lm-' + n + '.png').then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.channel = 1; t.anisotropy = 4; renderer.initTexture(t); return t; }));
-    const [g, first] = await Promise.all([new GLTFLoader().loadAsync(base + 'room.glb'), lm(lightName)]);
+    const lm = n => maps[n] || (maps[n] = tl.loadAsync(base + 'lm-' + n + '.png' + v).then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.channel = 1; t.anisotropy = 4; renderer.initTexture(t); return t; }));
+    const [g, first] = await Promise.all([new GLTFLoader().loadAsync(base + 'room.glb' + v), lm(lightName)]);
     const src = BR.keyMaterials(all, info.static), mats = [], root = new THREE.Group(); root.name = 'baked';
     g.scene.updateMatrixWorld(true);
     g.scene.traverse(o => {
@@ -1531,6 +1534,7 @@ window.__rrBakeReady = (async () => {
     tintLid();
     const set = n => { if (!info.presets[n]) return; lm(n).then(t => { if (lightName !== n) return; for (const m of mats) { m.lightMap = t; m.lightMapIntensity = Math.PI * info.presets[n].scale; } }); };
     const lp0 = lightPreset; lightPreset = (n, save) => { lp0(n, save); set(lightName); tintLid(); };
+    window.__rrBakeState = 'baked';
     window.__rrBaked = {meshes: root.children.length, hidden: info.static.length, mats, set};
-  } catch (e) { console.warn('baked light skipped', e); }
+  } catch (e) { console.warn('baked light skipped', e); window.__rrBakeState = 'live (bake failed)'; }
 })();
