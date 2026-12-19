@@ -1297,7 +1297,7 @@ function frame(now) {
   // focus pulls smoothly like a real lens instead of snapping when the shot changes; shelf shots focus on the spines
   const fT = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz)); focusD = focusD < 0 ? fT : focusD + (fT - focusD) * Math.min(1, dt * 3.5); bokeh.uniforms.focus.value = focusD;
   film.uniforms.t.value = (now % 10000) / 1000;
-  fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); const el = !on ? {} : cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x · ' + (window.__rrBakeState || 'live') + ' · ' + innerHeight + '/' + (outerHeight || 0) + '/' + Math.round(renderer.domElement.getBoundingClientRect().height) + (standaloneApp() ? ' app' : ''); fpsN = 0; fpsMax = 0; fpsT = now; }
+  fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); const el = !on ? {} : cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x · ' + (window.__rrBakeState || 'live') + ' · ' + innerHeight + '/' + (outerHeight || 0) + '/' + Math.round(renderer.domElement.getBoundingClientRect().height) + (standaloneApp() ? ' app' : '') + ' · ' + BUILD_ID.slice(0, 4); fpsN = 0; fpsMax = 0; fpsT = now; }
   renderer.info.reset(); composer.render(); lastInfo.calls = renderer.info.render.calls; lastInfo.triangles = renderer.info.render.triangles;
   if (edgeOn && now - edgeAt > 700) { edgeAt = now; const k = camera.matrixWorld.elements.map(v => v.toFixed(2)).join() + lightName + innerHeight; if (k !== edgeKey) { edgeKey = k; edgeDone = false; } else if (!edgeDone) { edgeDone = true; edgeColor(); } }
   requestAnimationFrame(frame);
@@ -1572,7 +1572,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b26585b';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6b2669c4';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
@@ -1582,7 +1582,13 @@ window.__rrBakeReady = (async () => {
     const BR = await import('./bake-runtime.js');
     scene.updateMatrixWorld(true);
     const all = BR.roomMeshes(scene, R);
-    if (BR.fingerprint(all, info.static) !== info.fingerprint || info.static.some(i => !all[i] || [].concat(all[i].material).some(m => !m || m.transparent || m.transmission > 0 || m.metalness > .5 || m.alphaTest > 0) || all[i].isInstancedMesh || all[i].userData.live)) { console.warn('baked light skipped: the room changed since the bake'); window.__rrBakeState = 'live (bake mismatch ' + info.fingerprint + ' vs ' + BR.fingerprint(all, info.static) + ')'; return; }
+    const sigOf = i => { const m = all[i]; if (!m) return null; const g = m.geometry; m.updateWorldMatrix(true, false); const e = m.matrixWorld.elements; return [g && g.attributes.position ? g.attributes.position.count : 0].concat([0, 5, 10, 12, 13, 14].map(k => +e[k].toFixed(3))); };
+    const sig = window.__rrBakeSig = info.static.map(sigOf);
+    const bad = info.sig ? info.static.filter((i, n) => { const a = sig[n], x = info.sig[n]; return !a || !x || a[0] !== x[0] || a.some((v, k) => k && Math.abs(v - x[k]) > .04); }) : [];
+    const unsafe = info.static.filter(i => !all[i] || [].concat(all[i].material).some(m => !m || m.transparent || m.transmission > 0 || m.metalness > .5 || m.alphaTest > 0) || all[i].isInstancedMesh || all[i].userData.live);
+    const same = info.sig ? !bad.length : BR.fingerprint(all, info.static) === info.fingerprint;
+    if (!same || unsafe.length) { const name = i => i + ':' + (all[i] ? (all[i].name || all[i].geometry.type.replace('Geometry', '')) + '@' + all[i].matrixWorld.elements.slice(12, 15).map(v => v.toFixed(1)).join(',') : 'missing');
+      console.warn('baked light skipped: the room changed since the bake'); window.__rrBakeState = 'live (bake mismatch ' + (bad.length ? 'moved ' + bad.slice(0, 3).map(name).join(' ') : unsafe.length ? 'not fixed ' + unsafe.slice(0, 3).map(name).join(' ') : info.fingerprint + ' vs ' + BR.fingerprint(all, info.static)) + ')'; return; }
     const [{GLTFLoader}, gl] = await Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), null]);
     const tl = new THREE.TextureLoader(), maps = {};
     const lm = n => maps[n] || (maps[n] = tl.loadAsync(base + 'lm-' + n + '.png' + v).then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.channel = 1; t.anisotropy = 4; renderer.initTexture(t); return t; }));
