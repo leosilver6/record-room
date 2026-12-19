@@ -761,11 +761,19 @@ const VIEWS = {
   shelfZ: () => ({lx: SHX, ly: ROWB[0] + 17, lz: LEDGE_FRONT, d: fitDist(W_IN + 12, 42), e: 3})
 };
 let viewName = 'shelf', cs = VIEWS.shelf(), yaw = 0, pitch = 0, tYaw = 0, tPitch = 0, zf = 1, tZf = 1;
+const standaloneApp = () => { try { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches; } catch (e) { return false; } };
+function fullBleed() {
+  const el = renderer.domElement; el.style.height = '';
+  if (!standaloneApp()) return;
+  const vv = window.visualViewport, H = Math.max(innerHeight, outerHeight || 0, vv ? vv.height + vv.offsetTop : 0, document.documentElement.clientHeight);
+  if (H > el.getBoundingClientRect().height + 1 && H <= Math.max(screen.height, screen.width) + 40) el.style.setProperty('height', H + 'px', 'important');
+}
 function resize() {
+  try { fullBleed(); } catch (e) {}
   const rc = renderer.domElement.getBoundingClientRect(), w = Math.round(rc.width) || innerWidth, h = Math.round(rc.height) || innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); film.uniforms.px.value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio())); camera.aspect = w / h; camera.updateProjectionMatrix();
   if (!camTween) cs = VIEWS[viewName]();
 }
-addEventListener('resize', resize);
+addEventListener('resize', resize); if (window.visualViewport) visualViewport.addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 300)); addEventListener('pageshow', () => setTimeout(resize, 100)); for (const t of [300, 1200, 3000]) setTimeout(resize, t);
 function applyCam() {
   const e = THREE.MathUtils.degToRad(cs.e) + pitch, ya = yaw;
   const look = new THREE.Vector3(cs.lx, cs.ly, cs.lz);
@@ -1256,7 +1264,7 @@ function frame(now) {
   // focus pulls smoothly like a real lens instead of snapping when the shot changes; shelf shots focus on the spines
   const fT = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz)); focusD = focusD < 0 ? fT : focusD + (fT - focusD) * Math.min(1, dt * 3.5); bokeh.uniforms.focus.value = focusD;
   film.uniforms.t.value = (now % 10000) / 1000;
-  fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); const el = !on ? {} : cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x · ' + (window.__rrBakeState || 'live'); fpsN = 0; fpsMax = 0; fpsT = now; }
+  fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); const el = !on ? {} : cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x · ' + (window.__rrBakeState || 'live') + ' · ' + innerHeight + '/' + (outerHeight || 0) + '/' + Math.round(renderer.domElement.getBoundingClientRect().height) + (standaloneApp() ? ' app' : ''); fpsN = 0; fpsMax = 0; fpsT = now; }
   renderer.info.reset(); composer.render(); lastInfo.calls = renderer.info.render.calls; lastInfo.triangles = renderer.info.render.triangles; requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
@@ -1509,7 +1517,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b25a706';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6b261c94';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
