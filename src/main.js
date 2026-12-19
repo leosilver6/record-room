@@ -1189,6 +1189,15 @@ async function zoomTo() { if (busy) return; busy = true; zoomHalf = 0; ui(); awa
 async function zoomOut() { if (busy) return; busy = true; lower(); zoomHalf = null; ui(); await setView('shelf', 1000); busy = false; ui(); }
 const halfOf = r => SHELF.indexOf(r) < SHELF.length / 2 ? 0 : 1;
 // which half of the shelf a tap landed on, even between records
+const edgeOn = standaloneApp(); let edgeAt = 0, edgeKey = '', edgeDone = false;
+function edgeColor() {
+  try { const gl = renderer.getContext(), rc = cvs.getBoundingClientRect(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+    const row = Math.min(H - 1, Math.max(0, Math.round((innerHeight - rc.top) / rc.height * H) - 2)), x0 = Math.round(W * .1), w = Math.max(1, Math.round(W * .8)), buf = new Uint8Array(w * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(x0, H - 1 - row, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    let r = 0, g = 0, b = 0; for (let i = 0; i < w; i++) { r += buf[i * 4]; g += buf[i * 4 + 1]; b += buf[i * 4 + 2]; }
+    const lin = v => 255 * Math.pow((v / w / 255 + .055) / 1.055, 2.4) * .92;   // read back here the picture is a step before the screen's colour encoding; the soft vignette darkens the edge a little
+    const c = `rgb(${Math.round(lin(r))},${Math.round(lin(g))},${Math.round(lin(b))})`;
+    for (const el of [document.documentElement, document.body]) { el.style.transition = 'background-color .6s'; el.style.backgroundColor = c; } } catch (e) {} }
 function shelfHalfAt(e) {
   const rc = cvs.getBoundingClientRect(); ptr.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(ptr, camera);
   const pt = new THREE.Vector3(); if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -LEDGE_FRONT), pt)) return null;
@@ -1289,7 +1298,9 @@ function frame(now) {
   const fT = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz)); focusD = focusD < 0 ? fT : focusD + (fT - focusD) * Math.min(1, dt * 3.5); bokeh.uniforms.focus.value = focusD;
   film.uniforms.t.value = (now % 10000) / 1000;
   fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); const el = !on ? {} : cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x · ' + (window.__rrBakeState || 'live') + ' · ' + innerHeight + '/' + (outerHeight || 0) + '/' + Math.round(renderer.domElement.getBoundingClientRect().height) + (standaloneApp() ? ' app' : ''); fpsN = 0; fpsMax = 0; fpsT = now; }
-  renderer.info.reset(); composer.render(); lastInfo.calls = renderer.info.render.calls; lastInfo.triangles = renderer.info.render.triangles; requestAnimationFrame(frame);
+  renderer.info.reset(); composer.render(); lastInfo.calls = renderer.info.render.calls; lastInfo.triangles = renderer.info.render.triangles;
+  if (edgeOn && now - edgeAt > 700) { edgeAt = now; const k = camera.matrixWorld.elements.map(v => v.toFixed(2)).join() + lightName + innerHeight; if (k !== edgeKey) { edgeKey = k; edgeDone = false; } else if (!edgeDone) { edgeDone = true; edgeColor(); } }
+  requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
 initMenu(); initIdle();
@@ -1561,7 +1572,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b262a00';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6b2634c4';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
