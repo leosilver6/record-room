@@ -21,6 +21,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # the release check: the built room must load its baked lighting, or nothing is deployed
+      - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - run: |
+          npx vite preview --port 4173 --strictPort &
+          sleep 5
+          node tools/bake/check.cjs http://127.0.0.1:4173/
+        timeout-minutes: 40
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
