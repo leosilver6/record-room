@@ -1193,7 +1193,8 @@ function shelfHalfAt(e) {
   const rc = cvs.getBoundingClientRect(); ptr.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(ptr, camera);
   const pt = new THREE.Vector3(); if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -LEDGE_FRONT), pt)) return null;
   if (Math.abs(pt.x - SHX) > W_IN / 2 + 8 || pt.y < ROWB[0] - 3 || pt.y > ROWB[0] + 36) return null;
-  const n = SHELF.length, split = (SHELF[n / 2 - 1].home.x + SHELF[n / 2].home.x) / 2; return pt.x < split ? 0 : 1;
+  if (SHELF.length < 2) return 0;
+  const n = SHELF.length, m = Math.min(n - 1, Math.max(1, Math.ceil(n / 2))), split = (SHELF[m - 1].home.x + SHELF[m].home.x) / 2; return pt.x < split ? 0 : 1;
 }
 async function shelfTap(e, o) {
   const r = o && o.userData.rec;
@@ -1466,6 +1467,19 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
           leafM.push(m); leafV.push(R() < .4 ? 1 : 0); DECOR.userData.pts.push(...wp, base);
           stemG.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([p, p.clone().lerp(base, .5).add(V(0, .25, 0)), base]), 3, .07, 4));
           const c = new THREE.Color().setHSL(.26 + R() * .05, .2 + t * .2, .62 + t * .14 + R() * .1); leafC.push(c); break; } } } }
+  { const pf = window.__rrPolFront; let fc = null;
+    if (pf) { const q = pf.geometry.attributes.position; for (let c = 0; c < q.count / 4; c++) { const v = [0, 1, 2, 3].map(k => new THREE.Vector3().fromBufferAttribute(q, c * 4 + k)), A = v[1].clone().sub(v[0]), C = v[2].clone().sub(v[0]), n = C.clone().cross(A).normalize();
+      if (n.y > .9) fc = {o: v[0], A, C}; } }   // the one card lying flat: the dresser's
+    if (fc) { const WB = (632 + 802) / 2 / 802, FADE = 3.5, la = fc.A.length(), d = new THREE.Vector3();   // middle of the white strip below the photo (atlas cell 660 x 802, photo ends at 632)
+      const shift = pt => { d.copy(pt).sub(fc.o); const u = d.dot(fc.A) / fc.A.lengthSq(), w = d.dot(fc.C) / fc.C.lengthSq(), out = Math.max(0, -u, u - 1) * la;
+        if (out >= FADE || w >= WB || w < -.35) return null; const k = (1 - THREE.MathUtils.smoothstep(out, 0, FADE)) * (w < 0 ? 1 - THREE.MathUtils.smoothstep(-w, 0, .35) : 1);
+        return k > 0 ? fc.C.clone().multiplyScalar((WB - w) * k) : null; };
+      const ctr = new THREE.Vector3();
+      for (const g of stemG) { const P = g.attributes.position, ring = (g.parameters && g.parameters.radialSegments || 0) + 1; if (ring < 2) continue;
+        for (let r0 = 0; r0 + ring <= P.count; r0 += ring) { ctr.set(0, 0, 0); for (let k = 0; k < ring; k++) ctr.add(d.fromBufferAttribute(P, r0 + k)); ctr.multiplyScalar(1 / ring);
+          const sv = shift(ctr); if (sv) for (let k = 0; k < ring; k++) P.setXYZ(r0 + k, P.getX(r0 + k) + sv.x, P.getY(r0 + k) + sv.y, P.getZ(r0 + k) + sv.z); }
+        P.needsUpdate = true; }
+      for (const m of leafM) { const b = new THREE.Vector3().setFromMatrixPosition(m), sv = shift(b); if (sv) m.setPosition(b.add(sv)); } } }
   { const pf = window.__rrPolFront, cards = [];
     if (pf) { const q = pf.geometry.attributes.position; for (let c = 0; c < q.count / 4; c++) { const v = [0, 1, 2, 3].map(k => new THREE.Vector3().fromBufferAttribute(q, c * 4 + k)), A = v[1].clone().sub(v[0]), C = v[2].clone().sub(v[0]); cards.push({o: v[0], A, C, n: C.clone().cross(A).normalize()}); } }
     const CLEAR = .04, RAMP = 1.6, ctr = new THREE.Vector3(), d = new THREE.Vector3();
@@ -1547,7 +1561,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b2626a1';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6b262a00';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
