@@ -98,7 +98,7 @@ export function initMenu() {
       const pick = $('input', {type: 'file', accept: 'image/*', hidden: ''}), img = $('i', {});
       const card = $('button', {class: 'pol', 'aria-label': 'Choose a photo for the card: ' + name, on: {click: () => pick.click()}}, img);
       const rm = $('button', {class: 'rm', 'aria-label': 'Remove the photo: ' + name, title: 'Remove', hidden: ''}, '✕');
-      const show = blob => { if (img.dataset.u) URL.revokeObjectURL(img.dataset.u); if (blob) { img.dataset.u = URL.createObjectURL(blob); img.style.backgroundImage = `url(${img.dataset.u})`; } else { delete img.dataset.u; img.style.backgroundImage = ''; } rm.hidden = !blob; };
+      const show = blob => { if (img.dataset.u) URL.revokeObjectURL(img.dataset.u); if (blob) { img.dataset.u = URL.createObjectURL(blob); img.style.backgroundImage = `url(${img.dataset.u})`; } else { delete img.dataset.u; const d = P.defaultThumb && P.defaultThumb(cell); img.style.backgroundImage = d ? `url(${d})` : ''; } rm.hidden = !blob; };
       pick.addEventListener('change', async () => { const f = pick.files && pick.files[0]; pick.value = ''; if (!f) return;
         card.classList.add('busy'); try { await P.setPhoto(cell, f); show(await P.getPhoto(cell)); } catch (e) { cap.textContent = 'Could not use that photo'; } card.classList.remove('busy'); });
       rm.addEventListener('click', async () => { await P.clearPhoto(cell); show(null); });

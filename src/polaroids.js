@@ -32,6 +32,12 @@ async function shrink(file) {
 export async function setPhoto(cell, file) { const b = await shrink(file); await tx('readwrite', s => { s.put(b, cell); }); await apply(); }
 export async function clearPhoto(cell) { await tx('readwrite', s => { s.delete(cell); }); await apply(); }
 
+// a card's own picture before any pick (the private build's atlas), for the settings thumbnails; null when the cards are blank
+export function defaultThumb(cell) {
+  const mesh = window.__rrPolFront, map = base ? base.map : mesh && mesh.material.map, img = map && map.image; if (!img || !img.width) return null;
+  const k = img.width / (CW * 3), c = document.createElement('canvas'); c.width = c.height = 240;
+  c.getContext('2d').drawImage(img, ((cell % 3) * CW + PX) * k, ((cell / 3 | 0) * CH + PY) * k, PS * k, PS * k, 0, 0, 240, 240); return c.toDataURL('image/jpeg', .85);
+}
 let base = null, tex = null;   // base: the material as built (blank cream, or the private atlas)
 export async function apply() {
   const mesh = window.__rrPolFront; if (!mesh) return;
