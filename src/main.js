@@ -1572,7 +1572,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b2634c4';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6b264cf1';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }

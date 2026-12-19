@@ -1,5 +1,5 @@
-// The small menu behind the three-line button in the top left corner:
-// the collection (remove a record, add one through Spotify search), Spotify sign-in, and keep-awake.
+// Settings: opened by the button on the turntable's plinth. Spotify, lighting and screen, favorites and the collection
+// (remove a record, add one through Spotify search), and the Polaroid photos.
 import * as sp from './spotify.js';
 import {loadEdits, saveEdits, buildRecords, SIZES, favorites, saveFavorites} from './collection.js';
 
@@ -22,31 +22,66 @@ export function initMenu() {
   panel.addEventListener('pointerdown', e => e.stopPropagation());
   addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) open(false); });
 
+  // Settings (Leo picked design C, Dec 19): a frosted sheet that rises from the bottom, with four tabs along its foot:
+  // Music (Spotify), Room (lighting, screen), Records (favorites, collection) and Polaroids. Every setting works as before.
+  const TABS = [['music', 'Music', '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'],
+    ['room', 'Room', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
+    ['records', 'Records', '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/>'],
+    ['photos', 'Polaroids', '<rect x="4" y="3" width="16" height="18" rx="1"/><rect x="7" y="6" width="10" height="9"/>']];
+  let tab = (() => { try { const t = localStorage.getItem('rr-set-tab'); return TABS.some(x => x[0] === t) ? t : 'room'; } catch (e) { return 'room'; } })();
+  let picking = null, editing = false, adding = false;   // which favorite is being chosen; collection edit and add modes
   function render() {
     const edits = loadEdits(), recs = buildRecords().map(([id, t, a]) => ({id, t, a}));
-    panel.replaceChildren(
-      $('div', {class: 'mh'}, $('b', {}, 'Record Room'), $('button', {class: 'x', 'aria-label': 'Close', on: {click: () => open(false)}}, '×')),
-      section('Spotify', sp.hasClientId() ? (sp.signedIn()
-        ? $('div', {}, row($('span', {}, 'Connected'), $('button', {on: {click: () => { sp.signOut(); render(); }}}, 'Disconnect')),
-            !sp.standalone() && /iPhone|iPad/.test(navigator.userAgent + (navigator.maxTouchPoints > 1 ? 'iPad' : '')) ? row($('span', {}, 'Use this sign-in in the Home Screen app'), $('button', {on: {click: e => sp.copyForApp().then(() => { e.target.textContent = 'Copied'; })}}, 'Copy for the app')) : '',
-            row($('label', {for: 'pin'}, 'Play music'), Object.assign($('select', {id: 'pin'}, $('option', {value: 'here'}, 'Here in Record Room'), $('option', {value: 'app'}, 'In the Spotify app')),
-              {value: sp.playHere() ? 'here' : 'app', onchange: e => { sp.setPlayHere(e.target.value === 'here'); setTimeout(render, 1500); }})),
-            spStatus())
-        : $('div', {}, row($('span', {}, 'Not connected'), $('button', {on: {click: () => sp.signIn()}}, 'Connect')),
-            sp.standalone() ? row($('span', {}, 'Connected in Safari already?'), $('button', {on: {click: e => sp.pasteFromSafari().then(ok => { if (ok) { sp.warmUp(); render(); } else e.target.textContent = 'Nothing to paste'; }).catch(() => { e.target.textContent = 'Could not paste'; })}}, 'Paste')) : ''))
-      : $('span', {}, 'No Spotify app set up.')),
-      section('Display', row($('label', {for: 'awk'}, 'Keep the screen on while playing'),
-        Object.assign($('input', {type: 'checkbox', id: 'awk'}), {checked: awakeOn(), onchange: e => localStorage.setItem('rr-awake', e.target.checked ? 'on' : 'off')})), lightPicker(),
-        row($('label', {for: 'fpsm'}, 'Show frame rate'),
-          Object.assign($('input', {type: 'checkbox', id: 'fpsm'}), {checked: localStorage.getItem('rr-fps') === 'on', onchange: e => localStorage.setItem('rr-fps', e.target.checked ? 'on' : 'off')}))),
-      section('Polaroids', $('p', {class: 'note'}, 'Tap a card to choose a photo. Photos stay on this device and are never uploaded.'), photoGrid()),
-      section('Favorites', $('p', {class: 'note'}, 'These two stand face-out on the ledge.'), ...favPickers(recs)),
-      section(`Collection (${recs.length})`, addBox(edits), recs.length ? $('p', {class: 'note'}, 'Changes appear on the shelf when you close this menu.') : '', $('ul', {class: 'list'}, ...recs.map(r => $('li', {},
-        $('span', {}, $('b', {}, r.t), ' ', $('small', {}, r.a)),
-        $('button', {class: 'rm', 'aria-label': 'Remove ' + r.t, title: 'Remove', on: {click: () => { remove(edits, r.id); }}}, '✕'))))),
-      (edits.removed.length || edits.added.length) ? $('button', {class: 'reset', on: {click: () => { saveEdits({removed: [], added: []}); dirty = true; render(); }}}, 'Restore the original 28 records') : ''
-    );
+    const pane = tab === 'music' ? musicTab() : tab === 'room' ? roomTab() : tab === 'records' ? recordsTab(edits, recs) : photosTab();
+    const bar = $('nav', {class: 'tabs'}, ...TABS.map(([id, name, icon]) => { const b = $('button', {class: 'tab' + (id === tab ? ' on' : ''), 'aria-label': name, on: {click: () => { tab = id; picking = null; try { localStorage.setItem('rr-set-tab', id); } catch (e) {} render(); }}});
+      b.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>`; b.append(name); return b; }));
+    panel.replaceChildren($('div', {class: 'grab'}),
+      $('div', {class: 'mh'}, $('b', {}, TABS.find(x => x[0] === tab)[1]), $('button', {class: 'x', 'aria-label': 'Close', on: {click: () => open(false)}}, 'Done')),
+      $('div', {class: 'pane'}, pane), bar);
   }
+  const group = (title, ...kids) => $('section', {}, title ? $('h2', {}, title) : '', $('div', {class: 'card'}, ...kids));
+  const sw = (id, on, set) => { const b = $('button', {class: 'sw' + (on ? ' on' : ''), id, role: 'switch', 'aria-checked': String(on), on: {click: () => { on = !on; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); set(on); }}}); return b; };
+  function musicTab() {
+    if (!sp.hasClientId()) return group('Spotify', $('span', {}, 'No Spotify app set up.'));
+    if (!sp.signedIn()) return group('Spotify', row($('span', {}, 'Not connected'), $('button', {class: 'pri', on: {click: () => sp.signIn()}}, 'Connect')),
+      sp.standalone() ? row($('span', {}, 'Connected in Safari already?'), $('button', {on: {click: e => sp.pasteFromSafari().then(ok => { if (ok) { sp.warmUp(); render(); } else e.target.textContent = 'Nothing to paste'; }).catch(() => { e.target.textContent = 'Could not paste'; })}}, 'Paste')) : '');
+    const seg = $('div', {class: 'seg', role: 'radiogroup', 'aria-label': 'Play music'}, ...[['here', 'Here'], ['app', 'Spotify app']].map(([v, name]) =>
+      $('button', {class: (sp.playHere() ? 'here' : 'app') === v ? 'on' : '', role: 'radio', 'aria-checked': String((sp.playHere() ? 'here' : 'app') === v), on: {click: () => { sp.setPlayHere(v === 'here'); render(); setTimeout(render, 1500); }}}, name)));
+    return $('div', {}, group('Spotify', row($('span', {}, $('i', {class: 'dot'}), 'Connected'), $('button', {on: {click: () => { sp.signOut(); render(); }}}, 'Disconnect')),
+        !sp.standalone() && /iPhone|iPad/.test(navigator.userAgent + (navigator.maxTouchPoints > 1 ? 'iPad' : '')) ? row($('span', {}, 'Use this sign-in in the Home Screen app'), $('button', {on: {click: e => sp.copyForApp().then(() => { e.target.textContent = 'Copied'; })}}, 'Copy for the app')) : '',
+        row($('span', {}, 'Play music'), seg)),
+      group('Status', spStatus()));
+  }
+  function roomTab() {
+    const rr = window.recordRoom, now = rr && rr.lighting ? rr.lighting() : '';
+    const SW = {daylight: 'linear-gradient(160deg,#e9eef5,#8fa3bd)', evening: 'linear-gradient(160deg,#f3b26a,#4a3426)', sun: 'linear-gradient(160deg,#ffd9a0,#c07a3c)', studio: 'linear-gradient(160deg,#cfd2d8,#5b5f68)', auto: 'conic-gradient(from 200deg,#8fa3bd,#ffd9a0,#c07a3c,#4a3426,#8fa3bd)'};
+    const lights = rr && rr.lightings ? $('div', {class: 'lights', role: 'radiogroup', 'aria-label': 'Lighting'}, ...rr.lightings().map(l => $('button', {class: 'lt' + (l.id === now ? ' on' : ''), role: 'radio', 'aria-checked': String(l.id === now), on: {click: () => { rr.setLighting(l.id); render(); }}},
+      $('i', {style: 'background:' + (SW[l.id] || '#888')}), l.id === 'auto' ? 'Automatic' : l.name))) : '';
+    return $('div', {}, lights ? group('Lighting', lights, now === 'auto' ? $('p', {class: 'note'}, 'Follows the time of day: daylight from 7 AM, afternoon sun from 1 PM, the evening lamp from 5:30 PM.') : '') : '',
+      group('Screen', row($('span', {}, 'Keep the screen on while playing'), sw('awk', awakeOn(), on => localStorage.setItem('rr-awake', on ? 'on' : 'off'))),
+        row($('span', {}, 'Show frame rate'), sw('fpsm', localStorage.getItem('rr-fps') === 'on', on => localStorage.setItem('rr-fps', on ? 'on' : 'off')))));
+  }
+  const coverEl = r => { const box = $('span', {class: 'cv'}, $('em', {}, r.t)), im = new Image(); im.alt = ''; im.onload = () => box.append(im);
+    im.onerror = () => { const al = sp.cachedAlbum(r.id); if (al && al.image && im.src !== al.image) im.src = al.image; }; im.src = import.meta.env.BASE_URL + 'covers/' + r.id + '.jpg'; return box; };
+  function recordsTab(edits, recs) {
+    const live = window.recordRoom, f = live && live.favorites ? live.favorites() : favorites();
+    const setFav = (i, id) => { const g = f.slice(); g[i] = id; if (g[1 - i] === g[i]) g[1 - i] = f[i];   // picking the other favorite swaps them
+      if (!(live && live.setFavorites && live.setFavorites(g))) { saveFavorites(g); dirty = true; } picking = null; render(); };
+    const favs = $('div', {class: 'favs'}, ...[0, 1].map(i => { const r = recs.find(x => x.id === f[i]) || {id: f[i], t: f[i], a: ''};
+      return $('button', {class: 'fav' + (picking === i ? ' on' : ''), 'aria-label': (i ? 'Right' : 'Left') + ' favorite: ' + r.t + '. Tap, then pick a record below', on: {click: () => { picking = picking === i ? null : i; editing = false; render(); }}},
+        coverEl(r), $('b', {}, r.t), $('small', {}, picking === i ? 'Now tap a record below' : (i ? 'Right' : 'Left'))); }));
+    const grid = $('div', {class: 'grid'}, ...recs.map(r => $('div', {class: 'tile'},
+      $('button', {class: 'cvb' + (f.includes(r.id) ? ' fav' : ''), 'aria-label': r.t + ', ' + r.a, title: r.t + ' · ' + r.a, on: {click: () => { if (picking !== null) setFav(picking, r.id); }}}, coverEl(r)),
+      editing ? $('button', {class: 'rm', 'aria-label': 'Remove ' + r.t, title: 'Remove', on: {click: () => remove(edits, r.id)}}, '✕') : '')),
+      sp.signedIn() ? $('button', {class: 'addt', 'aria-label': 'Add a record', on: {click: () => { adding = !adding; editing = false; render(); }}}, '+') : '');
+    return $('div', {}, group('Face-out on the ledge', favs),
+      $('section', {}, $('div', {class: 'h2row'}, $('h2', {}, `Collection · ${recs.length} records`), $('button', {class: 'link', on: {click: () => { editing = !editing; adding = false; picking = null; render(); }}}, editing ? 'Done' : 'Edit')),
+        picking !== null ? $('p', {class: 'note'}, `Tap the record to stand on the ${picking ? 'right' : 'left'}.`) : '',
+        adding || !sp.signedIn() ? addBox(edits) : '', grid,
+        dirty ? $('p', {class: 'note'}, 'Changes appear on the shelf when you close settings.') : '',
+        (edits.removed.length || edits.added.length) ? $('button', {class: 'reset', on: {click: () => { saveEdits({removed: [], added: []}); dirty = true; render(); }}}, 'Restore the original 28 records') : ''));
+  }
+  function photosTab() { return group('', $('p', {class: 'note'}, 'Tap a card to choose a photo. Photos stay on this device and are never uploaded.'), photoGrid()); }
   function spStatus() {
     const box = $('div', {class: 'note'}, 'Checking Spotify…');
     sp.refreshDevices().then(st => box.replaceChildren(
@@ -56,22 +91,6 @@ export function initMenu() {
       st.seen.length > 1 ? $('div', {}, 'Spotify sees: ' + st.seen.join(', ')) : '',
       st.device ? '' : $('a', {href: 'spotify:', class: 'open'}, 'Open the Spotify app')));
     return box;
-  }
-  function lightPicker() {
-    const rr = window.recordRoom; if (!rr || !rr.lightings) return '';
-    const now = rr.lighting();
-    return row($('label', {for: 'lit'}, 'Lighting'), Object.assign($('select', {id: 'lit'}, ...rr.lightings().map(l => { const o = $('option', {value: l.id}, l.name); if (l.id === now) o.selected = true; return o; })),
-      {onchange: e => rr.setLighting(e.target.value)}));
-  }
-  function favPickers(recs) {
-    const live = window.recordRoom, f = live ? live.favorites() : favorites();
-    return [0, 1].map(i => row($('label', {for: 'fav' + i}, i ? 'Right' : 'Left'),
-      Object.assign($('select', {id: 'fav' + i}, ...recs.map(r => { const o = $('option', {value: r.id}, r.t); if (r.id === f[i]) o.selected = true; return o; })),
-        {onchange: e => {
-          const g = f.slice(); g[i] = e.target.value; if (g[1 - i] === g[i]) g[1 - i] = f[i];   // picking the other favorite swaps them
-          if (!(live && live.setFavorites(g))) { saveFavorites(g); dirty = true; }       // moves on the ledge now, or after the menu closes
-          render();
-        }})));
   }
   function photoGrid() {
     const grid = $('div', {class: 'pols'});
@@ -112,7 +131,6 @@ export function initMenu() {
     q.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
     return $('div', {class: 'add'}, row(q, size, $('button', {on: {click: go}}, 'Search')), results);
   }
-  const section = (title, ...kids) => $('section', {}, $('h2', {}, title), ...kids);
   const row = (...kids) => $('div', {class: 'row'}, ...kids);
 }
 
