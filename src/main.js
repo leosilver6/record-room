@@ -179,6 +179,22 @@ function frontCanvas(r) {
 }
 // the back of the sleeve: title and artist, then side A and side B tracklists in two columns, small print at the foot
 const fmt = ms => { const t = Math.round(ms / 1000); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+// a record added from the menu has no printed tracklist: its songs come from its Spotify album, split where its sides split
+function autoTracks(r) {
+  if (TRACKS[r.id]) return true;
+  const al = (r.al && r.al.tracks) ? r.al : sp.cachedAlbum(r.id); if (!al || !al.tracks || !al.tracks.length) return false;
+  let acc = 0, nA = 0; for (const t of al.tracks) { if (acc + t.ms <= al.split + 1) { acc += t.ms; nA++; } else break; }
+  if (!nA || nA >= al.tracks.length) nA = Math.ceil(al.tracks.length / 2);
+  const row = t => [t.name || '', t.ms || 0]; TRACKS[r.id] = {A: al.tracks.slice(0, nA).map(row), B: al.tracks.slice(nA).map(row)}; return true;
+}
+function refreshBack(r) { if (!r.mesh) return; const b = r.mesh.material[1]; { const old = b.map.image; b.map.dispose(); if (old && old.width) old.width = old.height = 0; } b.map = lean(tex(backCanvas(r))); b.needsUpdate = true; }
+// a title that does not fit its column breaks between words onto up to three lines (the last one squeezes if it must)
+function wrapTitle(x, t, w) {
+  if (x.measureText(t).width <= w) return [t];
+  const words = t.split(' '), out = []; let line = '';
+  for (const wd of words) { const tryL = line ? line + ' ' + wd : wd; if (!line || x.measureText(tryL).width <= w || out.length === 2) line = tryL; else { out.push(line); line = wd; } }
+  out.push(line); return out;
+}
 function backCanvas(r) {
   const S = 512, c = canvas(S, S), x = c.getContext('2d');
   const pal = r.img && r.img.complete && r.img.naturalWidth ? (r.pal = r.pal || coverPalette(r.img)) : null;
@@ -190,18 +206,22 @@ function backCanvas(r) {
   x.font = `700 24px ${SANS}`; x.fillText(r.t, M0, 58, S - 2 * M0);
   x.globalAlpha = .75; x.font = `400 15px ${SANS}`; x.fillText(r.a, M0, 80, S - 2 * M0); x.globalAlpha = 1;
   x.fillStyle = ink; x.globalAlpha = .35; x.fillRect(M0, 96, S - 2 * M0, 1); x.globalAlpha = 1;
-  const tr = TRACKS[r.id], colW = (S - 2 * M0 - 24) / 2; r.backRows = [];
+  autoTracks(r); const tr = TRACKS[r.id], colW = (S - 2 * M0 - 24) / 2; r.backRows = [];
   if (tr) {
-    const n = Math.max(tr.A.length, (tr.B || []).length), lh = Math.min(19, (S - 190) / Math.max(1, n)), fs = Math.min(12, lh * .68);
+    const n0 = Math.max(tr.A.length, (tr.B || []).length);
+    let lh = Math.min(19, (S - 190) / Math.max(1, n0)), fs = Math.min(12, lh * .68), wr = null;
+    const lay = () => [tr.A, tr.B || []].map(list => list.map(([t, ms]) => { x.font = `400 ${fs}px ${SANS}`; const d = ms ? fmt(ms) : ''; return wrapTitle(x, t, colW - 16 - x.measureText(d).width - 8); }));
+    for (let pass = 0; pass < 3; pass++) { wr = lay(); const n = Math.max(...wr.map(c => c.reduce((a, l) => a + l.length, 0)), 1); if (n <= n0 || pass === 2) break; lh = Math.min(19, (S - 190) / n); fs = Math.min(12, lh * .68); }   // more lines: a little tighter so the column still fits
     [['A', tr.A], ['B', tr.B || []]].forEach(([side, list], ci) => {
       if (!list.length) return;
       const x0 = M0 + ci * (colW + 24); let y = 126;
       x.globalAlpha = .9; x.font = `700 11px ${SANS}`; try { x.letterSpacing = '2px'; } catch (e) {} x.fillText('SIDE ' + side, x0, y); try { x.letterSpacing = '0px'; } catch (e) {} x.globalAlpha = 1; y += lh + 4;
       list.forEach(([t, ms], k) => {
         x.font = `400 ${fs}px ${SANS}`; x.globalAlpha = .6; x.fillText(String(k + 1), x0, y); x.globalAlpha = 1;
-        const d = ms ? fmt(ms) : '', dw = x.measureText(d).width; x.fillText(t, x0 + 16, y, colW - 16 - dw - 8);
-        x.globalAlpha = .6; if (d) x.fillText(d, x0 + colW - dw, y); x.globalAlpha = 1;
-        r.backRows.push({side: ci, k, x0: x0 / S, x1: (x0 + colW) / S, y0: (y - lh * .8) / S, y1: (y + lh * .25) / S}); y += lh;
+        const d = ms ? fmt(ms) : '', dw = x.measureText(d).width, lines = wr[ci][k], y0 = y;
+        lines.forEach((ln, j) => { x.fillText(ln, x0 + 16, y, colW - 16 - dw - 8); if (j < lines.length - 1) y += lh; });
+        x.globalAlpha = .6; if (d) x.fillText(d, x0 + colW - dw, y0); x.globalAlpha = 1;
+        r.backRows.push({side: ci, k, x0: x0 / S, x1: (x0 + colW) / S, y0: (y0 - lh * .8) / S, y1: (y + lh * .25) / S}); y += lh;
       });
     });
   } else {
@@ -663,6 +683,7 @@ function refreshCover(r) {
 // real covers bundled with the page (covers/<id>.jpg); a photo the user picked still wins
 function loadCovers() {
   const one = r => cover(r).then(im => { if (im) { r.img = im; refreshCover(r); } }).catch(() => {});
+  R.filter(r => !TRACKS[r.id]).forEach(r => { if (sp.signedIn()) sp.album(r).then(al => { if (al) { r.al = r.al || al; if (autoTracks(r)) refreshBack(r); } }).catch(() => {}); });   // added records: their song names, once Spotify answers
   const late = new Promise(res => setTimeout(res, 9000));   // a slow lookup for an added record never holds the room back for long
   return Promise.race([Promise.all(R.map(one)), late]);
 }
@@ -1168,11 +1189,21 @@ async function zoomTo() { if (busy) return; busy = true; zoomHalf = 0; ui(); awa
 async function zoomOut() { if (busy) return; busy = true; lower(); zoomHalf = null; ui(); await setView('shelf', 1000); busy = false; ui(); }
 const halfOf = r => SHELF.indexOf(r) < SHELF.length / 2 ? 0 : 1;
 // which half of the shelf a tap landed on, even between records
+const edgeOn = standaloneApp(); let edgeAt = 0, edgeKey = '', edgeDone = false;
+function edgeColor() {
+  try { const gl = renderer.getContext(), rc = cvs.getBoundingClientRect(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+    const row = Math.min(H - 1, Math.max(0, Math.round((innerHeight - rc.top) / rc.height * H) - 2)), x0 = Math.round(W * .1), w = Math.max(1, Math.round(W * .8)), buf = new Uint8Array(w * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(x0, H - 1 - row, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    let r = 0, g = 0, b = 0; for (let i = 0; i < w; i++) { r += buf[i * 4]; g += buf[i * 4 + 1]; b += buf[i * 4 + 2]; }
+    const lin = v => 255 * Math.pow((v / w / 255 + .055) / 1.055, 2.4) * .92;   // read back here the picture is a step before the screen's colour encoding; the soft vignette darkens the edge a little
+    const c = `rgb(${Math.round(lin(r))},${Math.round(lin(g))},${Math.round(lin(b))})`;
+    for (const el of [document.documentElement, document.body]) { el.style.transition = 'background-color .6s'; el.style.backgroundColor = c; } } catch (e) {} }
 function shelfHalfAt(e) {
   const rc = cvs.getBoundingClientRect(); ptr.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(ptr, camera);
   const pt = new THREE.Vector3(); if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -LEDGE_FRONT), pt)) return null;
   if (Math.abs(pt.x - SHX) > W_IN / 2 + 8 || pt.y < ROWB[0] - 3 || pt.y > ROWB[0] + 36) return null;
-  const n = SHELF.length, split = (SHELF[n / 2 - 1].home.x + SHELF[n / 2].home.x) / 2; return pt.x < split ? 0 : 1;
+  if (SHELF.length < 2) return 0;
+  const n = SHELF.length, m = Math.min(n - 1, Math.max(1, Math.ceil(n / 2))), split = (SHELF[m - 1].home.x + SHELF[m].home.x) / 2; return pt.x < split ? 0 : 1;
 }
 async function shelfTap(e, o) {
   const r = o && o.userData.rec;
@@ -1267,7 +1298,9 @@ function frame(now) {
   const fT = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz)); focusD = focusD < 0 ? fT : focusD + (fT - focusD) * Math.min(1, dt * 3.5); bokeh.uniforms.focus.value = focusD;
   film.uniforms.t.value = (now % 10000) / 1000;
   fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); const el = !on ? {} : cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x · ' + (window.__rrBakeState || 'live') + ' · ' + innerHeight + '/' + (outerHeight || 0) + '/' + Math.round(renderer.domElement.getBoundingClientRect().height) + (standaloneApp() ? ' app' : ''); fpsN = 0; fpsMax = 0; fpsT = now; }
-  renderer.info.reset(); composer.render(); lastInfo.calls = renderer.info.render.calls; lastInfo.triangles = renderer.info.render.triangles; requestAnimationFrame(frame);
+  renderer.info.reset(); composer.render(); lastInfo.calls = renderer.info.render.calls; lastInfo.triangles = renderer.info.render.triangles;
+  if (edgeOn && now - edgeAt > 700) { edgeAt = now; const k = camera.matrixWorld.elements.map(v => v.toFixed(2)).join() + lightName + innerHeight; if (k !== edgeKey) { edgeKey = k; edgeDone = false; } else if (!edgeDone) { edgeDone = true; edgeColor(); } }
+  requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
 initMenu(); initIdle();
@@ -1305,7 +1338,10 @@ function fitShadow(key = KEYS[0]) { key.target.updateMatrixWorld(); key.updateMa
   for (let k = 0; k < 8; k++) { v.set(k & 1 ? ROOM_BOX.max.x : ROOM_BOX.min.x, k & 2 ? ROOM_BOX.max.y : ROOM_BOX.min.y, k & 4 ? ROOM_BOX.max.z : ROOM_BOX.min.z).applyMatrix4(inv); b.expandByPoint(v); }
   Object.assign(sc, {left: b.min.x - 2, right: b.max.x + 2, bottom: b.min.y - 2, top: b.max.y + 2, near: Math.max(1, -b.max.z - 5), far: -b.min.z + 5}); sc.updateProjectionMatrix(); key.shadow.needsUpdate = true; }
 let envI = .6;
-let lightName = (() => { try { const n = localStorage.getItem('rr-lighting'); return LIGHTS[n] ? n : 'daylight'; } catch (e) { return 'daylight'; } })();
+// Automatic: morning and midday soft window light, afternoon sun, then the evening lamp from 5:30 PM until 7 AM (this device's clock)
+function autoMode(d = new Date()) { const h = d.getHours() + d.getMinutes() / 60; return h >= 7 && h < 13 ? 'daylight' : h >= 13 && h < 17.5 ? 'sun' : 'evening'; }
+let autoLight = (() => { try { return localStorage.getItem('rr-lighting') === 'auto'; } catch (e) { return false; } })();
+let lightName = (() => { try { const n = localStorage.getItem('rr-lighting'); return LIGHTS[n] ? n : n === 'auto' ? autoMode() : 'daylight'; } catch (e) { return 'daylight'; } })();
 function lightPreset(n, save) { if (!LIGHTS[n]) return; lightName = n; const P = {...L0, lamp: null, ...LIGHTS[n]}, c = v => '#' + String(v).replace('#', '');
   const base = new THREE.Vector3(...P.key[2]), nd = base.clone().sub(key.target.position).normalize(), u = new THREE.Vector3(0, 1, 0).cross(nd).normalize(), v = nd.clone().cross(u), win = P.win || 20;
   KEYS.forEach((k, i) => { k.color.set(c(P.key[0])); k.intensity = P.key[1] / KEYS.length; k.position.copy(base).addScaledVector(u, KEY_J[i][0] * win).addScaledVector(v, KEY_J[i][1] * win); k.shadow.radius = P.key[3]; fitShadow(k); });
@@ -1442,6 +1478,19 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
           leafM.push(m); leafV.push(R() < .4 ? 1 : 0); DECOR.userData.pts.push(...wp, base);
           stemG.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([p, p.clone().lerp(base, .5).add(V(0, .25, 0)), base]), 3, .07, 4));
           const c = new THREE.Color().setHSL(.26 + R() * .05, .2 + t * .2, .62 + t * .14 + R() * .1); leafC.push(c); break; } } } }
+  { const pf = window.__rrPolFront; let fc = null;
+    if (pf) { const q = pf.geometry.attributes.position; for (let c = 0; c < q.count / 4; c++) { const v = [0, 1, 2, 3].map(k => new THREE.Vector3().fromBufferAttribute(q, c * 4 + k)), A = v[1].clone().sub(v[0]), C = v[2].clone().sub(v[0]), n = C.clone().cross(A).normalize();
+      if (n.y > .9) fc = {o: v[0], A, C}; } }   // the one card lying flat: the dresser's
+    if (fc) { const WB = (632 + 802) / 2 / 802, FADE = 3.5, la = fc.A.length(), d = new THREE.Vector3();   // middle of the white strip below the photo (atlas cell 660 x 802, photo ends at 632)
+      const shift = pt => { d.copy(pt).sub(fc.o); const u = d.dot(fc.A) / fc.A.lengthSq(), w = d.dot(fc.C) / fc.C.lengthSq(), out = Math.max(0, -u, u - 1) * la;
+        if (out >= FADE || w >= WB || w < -.35) return null; const k = (1 - THREE.MathUtils.smoothstep(out, 0, FADE)) * (w < 0 ? 1 - THREE.MathUtils.smoothstep(-w, 0, .35) : 1);
+        return k > 0 ? fc.C.clone().multiplyScalar((WB - w) * k) : null; };
+      const ctr = new THREE.Vector3();
+      for (const g of stemG) { const P = g.attributes.position, ring = (g.parameters && g.parameters.radialSegments || 0) + 1; if (ring < 2) continue;
+        for (let r0 = 0; r0 + ring <= P.count; r0 += ring) { ctr.set(0, 0, 0); for (let k = 0; k < ring; k++) ctr.add(d.fromBufferAttribute(P, r0 + k)); ctr.multiplyScalar(1 / ring);
+          const sv = shift(ctr); if (sv) for (let k = 0; k < ring; k++) P.setXYZ(r0 + k, P.getX(r0 + k) + sv.x, P.getY(r0 + k) + sv.y, P.getZ(r0 + k) + sv.z); }
+        P.needsUpdate = true; }
+      for (const m of leafM) { const b = new THREE.Vector3().setFromMatrixPosition(m), sv = shift(b); if (sv) m.setPosition(b.add(sv)); } } }
   { const pf = window.__rrPolFront, cards = [];
     if (pf) { const q = pf.geometry.attributes.position; for (let c = 0; c < q.count / 4; c++) { const v = [0, 1, 2, 3].map(k => new THREE.Vector3().fromBufferAttribute(q, c * 4 + k)), A = v[1].clone().sub(v[0]), C = v[2].clone().sub(v[0]); cards.push({o: v[0], A, C, n: C.clone().cross(A).normalize()}); } }
     const CLEAR = .04, RAMP = 1.6, ctr = new THREE.Vector3(), d = new THREE.Vector3();
@@ -1479,7 +1528,11 @@ photoPass();
   TT.traverse(o => { if (!o.isMesh) return; const m = o.material; if (!m || Array.isArray(m) || !m.map || !m.map.userData || !m.map.userData.wood) return;
     if (!done.has(m)) { const c = m.clone(); c.color = m.color.clone().multiply(LIGHT_WALNUT); done.set(m, c); } o.material = done.get(m); }); }
 lightPreset(lightName);
-Object.assign(window.recordRoom, {setLighting: n => lightPreset(n, true), lighting: () => lightName, lightings: () => Object.entries(LIGHTS).map(([id, L]) => ({id, name: L.name}))});
+Object.assign(window.recordRoom, {setLighting: n => { if (n === 'auto') { autoLight = true; try { localStorage.setItem('rr-lighting', 'auto'); } catch (e) {} lightPreset(autoMode()); } else { autoLight = false; lightPreset(n, true); } },
+  lighting: () => autoLight ? 'auto' : lightName, lightingNow: () => lightName, lightings: () => Object.entries(LIGHTS).map(([id, L]) => ({id, name: L.name})).concat([{id: 'auto', name: 'Automatic (time of day)'}])});
+// while Automatic is on, the room changes mode when the hour comes round (never in the middle of a move), and on coming back to the app
+{ const tick = () => { if (autoLight && !busy && document.visibilityState === 'visible' && autoMode() !== lightName) lightPreset(autoMode()); };
+  setInterval(tick, 30000); document.addEventListener('visibilitychange', () => setTimeout(tick, 600)); }
 window.__rrCanvasMB = () => { let px = 0; for (const w of window.__cv || []) { const c = w.deref(); if (c) px += c.width * c.height; } return px; };
 window.__rr = {spine: i => { const r = R[i]; const v = r.mesh.localToWorld(new THREE.Vector3(0, r.size * .25, r.size / 2)); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, idx: id => R.findIndex(r => r.id === id), playRow: (side, k) => playTrack(cur, {side, k}), covers: () => R.filter(r => r.img).length, light: lightPreset, discTex: id => discCanvas(R.find(r => r.id === id), 0).toDataURL(), back: id => backCanvas(R.find(r => r.id === id)).toDataURL(), rowXY: i => { const r = cur, q = r.backRows[i], u = (q.x0 + q.x1) / 2, v = (q.y0 + q.y1) / 2; const pt = new THREE.Vector3(-r.th / 2, (.5 - v) * r.size, (u - .5) * r.size); r.mesh.localToWorld(pt); pt.project(camera); return [(pt.x + 1) / 2 * innerWidth, (1 - pt.y) / 2 * innerHeight]; }, curXY: () => { const v = cur.mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, curtains: () => curtains(), slow: k => { M = k; }, mats: () => ({acrylic, discM, sheenMat, renderer, discG, sheen, sheenB, scene}), armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : kind === 'settings' ? setHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, stylus: () => [cur && cur.k, cur && cur.ms, armTheta, stylusR(armTheta)], restXY: () => { const th = ARM_REST, v = new THREE.Vector3(PIV.x - (L - 3) * Math.cos(th), PIV.y + 3.4, PIV.z + (L - 3) * Math.sin(th)).add(TT.position); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, platterXY: f => { const R0 = 15.2 * (cur.z === 1 ? 1 : cur.z > .7 ? .83 : .58), rr = lerp(R0 * .93, Math.max(5.6, R0 * .44), f); const th = thetaFor(rr); const v = new THREE.Vector3(PIV.x - (L - 3) * Math.cos(th), PIV.y + 3.4, PIV.z + (L - 3) * Math.sin(th)).add(TT.position); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
 // test hook: does the disc pass through a sleeve wall, or a moving sleeve through a shelved one?
@@ -1519,7 +1572,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b262274';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6b2634c4';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }

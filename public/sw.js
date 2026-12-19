@@ -15,5 +15,8 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;   // Spotify and everything else go straight to the network
   const fixed = /\/assets\/|\/covers\/|\/icon-\d+\.png$/.test(url.pathname);   // never change under the same name
   if (fixed) { e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(r => put(req, r)))); return; }
-  e.respondWith(fetch(req).then(r => put(req.mode === 'navigate' ? './' : req, r)).catch(() => caches.match(req.mode === 'navigate' ? './' : req)));
+  // 'no-cache' asks the server every time (a quick 'not modified' when nothing changed): the browser's own copy of the page
+  // can otherwise be up to 10 minutes old on GitHub Pages, so a just-deployed update did not show on the next open (Dec 19)
+  const nav = req.mode === 'navigate';
+  e.respondWith(fetch(nav ? url.href : req, nav ? {cache: 'no-cache', credentials: 'same-origin'} : {cache: 'no-cache'}).then(r => put(nav ? './' : req, r)).catch(() => caches.match(nav ? './' : req)));
 });
