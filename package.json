@@ -17,6 +17,9 @@
   },
   "homepage": "https://leosilver6.github.io/record-room/",
   "dependencies": {
+    "@fontsource/eb-garamond": "5.3.1",
+    "@fontsource/jost": "5.3.1",
+    "@fontsource/libre-franklin": "5.3.1",
     "@pmndrs/assets": "^1.7.0",
     "three": "^0.187.0"
   },

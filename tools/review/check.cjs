@@ -40,6 +40,7 @@ async function room(ids = 'rum,fol,abb,su1') {
   for (const id of ids.split(',')) {
     const r = await p.evaluate((id) => window.__motion(id), id);
     report(id + ': played, flipped and put back', r.done, r.phase);
+    report(id + ': sharp back print let go on the shelf', r.sharp && !r.kept, [r.sharp, r.kept]);
     report(id + ': nothing passes through a sleeve or the lid', !r.hits.length, r.hits);
     report(id + ': nothing jumps', !r.jumps.length, r.jumps);
   }
