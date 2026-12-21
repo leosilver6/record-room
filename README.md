@@ -71,7 +71,7 @@ Every pull request also runs `tools/review/check.cjs`: whole plays of four recor
 
 ## Testing and debugging
 
-Test helpers (`window.__rr` and related hooks) and the frame rate readout in settings load only in development (`npm run dev`), or when the address ends in `?debug` (for example `https://leosilver6.github.io/record-room/?debug`). Everyone else gets the room without them. `?shadows=live` skips the baked lighting.
+Test helpers (`window.__rr` and related hooks) load only in development (`npm run dev`), or when the address ends in `?debug` (for example `https://leosilver6.github.io/record-room/?debug`). Everyone else gets the room without them. `?shadows=live` skips the baked lighting.
 
 ## Hosting
 
