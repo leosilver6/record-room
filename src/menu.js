@@ -107,7 +107,7 @@ export function initMenu() {
     const live = window.recordRoom, f = live && live.favorites ? live.favorites() : favorites();
     const setFav = (i, id) => { const g = f.slice(); g[i] = id; if (g[1 - i] === g[i]) g[1 - i] = f[i];   // picking the other favorite swaps them
       if (!(live && live.setFavorites && live.setFavorites(g))) { saveFavorites(g); dirty = true; } picking = null; render(); };
-    const favs = $('div', {class: 'favs'}, ...[0, 1].map(i => { const r = recs.find(x => x.id === f[i]) || {id: f[i], t: f[i], a: ''};
+    const favs = $('div', {class: 'favs'}, ...[0, 1].map(i => { const r = recs.find(x => x.id === f[i]) || {id: f[i], t: 'Choose a record', a: ''};   // that favorite is no longer in the collection
       return $('button', {class: 'fav' + (picking === i ? ' on' : ''), 'aria-label': (i ? 'Right' : 'Left') + ' favorite: ' + r.t + '. Tap, then pick a record below', on: {click: () => { picking = picking === i ? null : i; editing = false; render(); }}},
         coverEl(r), $('b', {}, r.t), $('small', {}, picking === i ? 'Now tap a record below' : (i ? 'Right' : 'Left'))); }));
     const grid = $('div', {class: 'grid'}, ...recs.map(r => $('div', {class: 'tile'},

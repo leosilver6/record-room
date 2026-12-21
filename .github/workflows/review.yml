@@ -1,0 +1,28 @@
+name: Review checks
+# Every pull request: motion, taps on each screen size and the music logic (see tools/review/check.cjs).
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['room rum,fol', 'room abb,su1', 'controls ipadL', 'controls ipadP', 'controls phoneP', 'controls phoneL', 'controls desk', 'music connect', 'music sdk']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vite build -c tools/review/vite.config.js
+      - run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - run: |
+          npx vite preview --outDir dist-review --host 127.0.0.1 --port 4174 --strictPort &
+          sleep 5
+          node tools/review/check.cjs ${{ matrix.part }}
