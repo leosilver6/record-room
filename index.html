@@ -96,13 +96,14 @@ button:focus-visible,label.b:focus-within{outline:3px solid #ffe27a;outline-offs
 body:not(.ready) #menuBtn,body:not(.ready) #hint,body:not(.ready) #sp{visibility:hidden}
 body.idle #menuBtn{opacity:0!important}body.idle #hint:not(.note),body.idle #sp{visibility:hidden}
 #hint.note{color:#fff;font-weight:600}
-#menuBtn{display:none!important}   /* settings open from the button on the turntable */
+#menuBtn:not(:focus-visible){opacity:0!important;pointer-events:none}   /* settings open from the button on the turntable; this one shows only when reached with the Tab key */
+body.idle #menuBtn:focus-visible{opacity:.95!important}
 #fps{position:fixed;top:calc(env(safe-area-inset-top) + 6px);right:calc(env(safe-area-inset-right) + 8px);z-index:50;font:600 11px/1.2 -apple-system,system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.45);padding:3px 7px;border-radius:6px;pointer-events:none;font-variant-numeric:tabular-nums}
 </style></head><body>
 <div id="load" role="status" aria-label="Loading"><div class="disc"></div></div>
-<canvas id="gl" aria-label="3D record room"></canvas>
+<canvas id="gl" aria-label="3D record room. Arrow keys choose a record, Enter or Space plays it, Escape steps back."></canvas>
 <div id="vig"></div>
-<div id="cap"><b></b><span></span></div>
+<div id="cap" aria-live="polite"><b></b><span></span></div>
 <div id="ui"><div id="hint" aria-live="polite"></div><a id="sp" href="#" hidden>Connect Spotify to hear the records</a></div>
 <script>
 // behave like an installed app: no pinch or double-tap zoom of the page, no long-press menus

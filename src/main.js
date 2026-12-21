@@ -16,6 +16,7 @@ const D = buildRecords();               // the built-in list with this device's 
 import * as sp from './spotify.js';
 import {cover} from './covers.js';
 import {TRACKS} from './tracks.js';
+import {DEBUG} from './debug.js';
 
 const $ = i => document.getElementById(i);
 let M = matchMedia('(prefers-reduced-motion:reduce)').matches ? .05 : 1;
@@ -69,7 +70,7 @@ renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; le
 let SHADOWS = !/[?&]shadows=0/.test(location.search);   // light shadows and contact shadows; ?shadows=0 turns them off to compare
 if (!SHADOWS) renderer.shadowMap.enabled = false;
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
-renderer.info.autoReset = false; window.__rrInfo = () => ({calls: lastInfo.calls, triangles: lastInfo.triangles}); const lastInfo = {calls: 0, triangles: 0};
+renderer.info.autoReset = false; if (DEBUG) window.__rrInfo = () => ({calls: lastInfo.calls, triangles: lastInfo.triangles}); const lastInfo = {calls: 0, triangles: 0};
 
 const key = new THREE.DirectionalLight('#ffd9ad', 1.6);
 key.position.set(70, 190, 150); key.target.position.set(0, 50, 20);
@@ -84,7 +85,7 @@ const spot = new THREE.SpotLight('#ffe2b8', 16000, 420, .5, .85, 1.6); spot.posi
 /* ---------- procedural textures ---------- */
 const TEX_K = (matchMedia('(pointer: coarse)').matches || /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 || (/Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Android/.test(navigator.userAgent))) ? 1 : 2;   // phones and iPads: half-size canvases, to stay well inside iOS's texture memory
 const COVER_K = 2;   // the cover art stays sharp everywhere, since it fills the screen when a sleeve is pulled
-function canvas(w, h, k = TEX_K) { const c = document.createElement('canvas'); c.width = w * k; c.height = h * k; c.getContext('2d').scale(k, k); (window.__cv || (window.__cv = [])).push(new WeakRef(c)); return c; }
+function canvas(w, h, k = TEX_K) { const c = document.createElement('canvas'); c.width = w * k; c.height = h * k; c.getContext('2d').scale(k, k); if (DEBUG) (window.__cv || (window.__cv = [])).push(new WeakRef(c)); return c; }
 // once a sleeve or disc picture is on the graphics card, its drawing canvas is let go: Safari counts every live canvas against one small budget
 function lean(t) { t.onUpdate = () => { const im = t.image; if (im && im.width > 4 && im.getContext) setTimeout(() => { im.width = im.height = 0; }, 0); t.onUpdate = null; }; return t; }
 function tex(c, rep, srgb = true) {
@@ -1264,6 +1265,41 @@ cvs.addEventListener('pointerup', e => {
 
 $('sp').onclick = e => { e.preventDefault(); sp.signIn(); };
 addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (phase !== 'shelf') putBack(); else if (zoomHalf !== null) zoomOut(); });
+// keyboard: the arrow keys move along the shelf, Enter or Space takes the record out, then the disc, then drops or lifts the needle;
+// 1 and 2 take down the left and right face-out favorites; Escape (above) steps back
+addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !document.body.classList.contains('ready')) return;
+  const menu = document.getElementById('menu'); if (menu && !menu.hidden) return;
+  if (e.target && e.target.closest && e.target.closest('input, select, textarea, button, a')) return;
+  const k = e.key;
+  if (k === 'ArrowLeft' || k === 'ArrowRight') {
+    if (phase !== 'shelf' || busy) return; e.preventDefault();
+    const row = SHELF.filter(r => !r.out && !r.face); if (!row.length) return;
+    const first = k === 'ArrowLeft' ? row.length - 1 : 0;
+    if (zoomHalf === null) { zoomTo().then(() => { if (!lifted && phase === 'shelf') liftRec(row[first]); }); return; }
+    const i = row.indexOf(lifted);
+    liftRec(row[i < 0 ? first : Math.max(0, Math.min(row.length - 1, i + (k === 'ArrowLeft' ? -1 : 1)))]); return;
+  }
+  if (k === 'Enter' || k === ' ') {
+    e.preventDefault(); if (busy || e.repeat) return;
+    if (phase === 'shelf') {
+      if (lifted) { const r = lifted; lifted = null; showCap(null); zoomHalf = null; pull(r); }
+      else if (zoomHalf === null) zoomTo();
+      else { const row = SHELF.filter(r => !r.out && !r.face); if (row.length) liftRec(row[0]); }
+      return;
+    }
+    if (phase === 'sleeve') { takeOut(); return; }
+    if (phase === 'loaded' || phase === 'ready') {
+      if (camTween) return;
+      if (viewName !== 'close') { if (viewName === 'easel') { showSong(null); turnSleeve(cur, false); } setView('close', 1500); return; }
+      armTap();
+    }
+    return;
+  }
+  if ((k === '1' || k === '2') && phase === 'shelf' && !busy) {
+    const r = R.find(x => x.face && x.id === FAVS[+k - 1]); if (r) { e.preventDefault(); lower(); zoomHalf = null; pull(r); }
+  }
+});
 
 /* ---------- loop ---------- */
 let last = performance.now(), focusD = -1, aoK = 0, shTail = 0, fpsN = 0, fpsMax = 0, fpsT = performance.now();
@@ -1297,7 +1333,7 @@ function frame(now) {
   // focus pulls smoothly like a real lens instead of snapping when the shot changes; shelf shots focus on the spines
   const fT = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz)); focusD = focusD < 0 ? fT : focusD + (fT - focusD) * Math.min(1, dt * 3.5); bokeh.uniforms.focus.value = focusD;
   film.uniforms.t.value = (now % 10000) / 1000;
-  fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); const el = !on ? {} : cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x · ' + (window.__rrBakeState || 'live') + ' · ' + innerHeight + '/' + (outerHeight || 0) + '/' + Math.round(renderer.domElement.getBoundingClientRect().height) + (standaloneApp() ? ' app' : '') + ' · ' + BUILD_ID.slice(0, 4); fpsN = 0; fpsMax = 0; fpsT = now; }
+  if (DEBUG) { fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); const el = !on ? {} : cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x · ' + (window.__rrBakeState || 'live') + ' · ' + innerHeight + '/' + (outerHeight || 0) + '/' + Math.round(renderer.domElement.getBoundingClientRect().height) + (standaloneApp() ? ' app' : '') + ' · ' + BUILD_ID.slice(0, 4); fpsN = 0; fpsMax = 0; fpsT = now; } }
   renderer.info.reset(); composer.render(); lastInfo.calls = renderer.info.render.calls; lastInfo.triangles = renderer.info.render.triangles;
   if (edgeOn && now - edgeAt > 700) { edgeAt = now; const k = camera.matrixWorld.elements.map(v => v.toFixed(2)).join() + lightName + innerHeight; if (k !== edgeKey) { edgeKey = k; edgeDone = false; } else if (!edgeDone) { edgeDone = true; edgeColor(); } }
   requestAnimationFrame(frame);
@@ -1584,6 +1620,8 @@ Object.assign(window.recordRoom, {setLighting: n => { if (n === 'auto') { autoLi
 // while Automatic is on, the room changes mode when the hour comes round (never in the middle of a move), and on coming back to the app
 { const tick = () => { if (autoLight && !busy && document.visibilityState === 'visible' && autoMode() !== lightName) lightPreset(autoMode()); };
   setInterval(tick, 30000); document.addEventListener('visibilitychange', () => setTimeout(tick, 600)); }
+// test hooks for tools/bake and checks in the browser console: development, ?debug and ?bake=export only
+if (DEBUG) {
 window.__rrCanvasMB = () => { let px = 0; for (const w of window.__cv || []) { const c = w.deref(); if (c) px += c.width * c.height; } return px; };
 window.__rr = {spine: i => { const r = R[i]; const v = r.mesh.localToWorld(new THREE.Vector3(0, r.size * .25, r.size / 2)); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, idx: id => R.findIndex(r => r.id === id), playRow: (side, k) => playTrack(cur, {side, k}), covers: () => R.filter(r => r.img).length, light: lightPreset, discTex: id => discCanvas(R.find(r => r.id === id), 0).toDataURL(), back: id => backCanvas(R.find(r => r.id === id)).toDataURL(), rowXY: i => { const r = cur, q = r.backRows[i], u = (q.x0 + q.x1) / 2, v = (q.y0 + q.y1) / 2; const pt = new THREE.Vector3(-r.th / 2, (.5 - v) * r.size, (u - .5) * r.size); r.mesh.localToWorld(pt); pt.project(camera); return [(pt.x + 1) / 2 * innerWidth, (1 - pt.y) / 2 * innerHeight]; }, curXY: () => { const v = cur.mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, curtains: () => curtains(), slow: k => { M = k; }, mats: () => ({acrylic, discM, sheenMat, renderer, discG, sheen, sheenB, scene}), armScreen: () => { const v = new THREE.Vector3(); armHit.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, state: () => ({phase, busy, playing, motorOn, cueUp, rpm, view: viewName, ms: cur && cur.ms}), screen: kind => { const o = kind === 'arm' ? armHit : kind === 'settings' ? setHit : hits.find(h => h.userData.kind === kind); const v = new THREE.Vector3(); o.getWorldPosition(v); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, rec: i => { const v = R[i].mesh.position.clone(); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, disc: () => ({x: discG.position.x, spin: discM.rotation.y, side: cur && cur.side}), skip: () => { if (cur) cur.ms = sideEnd(cur) - 1500; }, stylus: () => [cur && cur.k, cur && cur.ms, armTheta, stylusR(armTheta)], restXY: () => { const th = ARM_REST, v = new THREE.Vector3(PIV.x - (L - 3) * Math.cos(th), PIV.y + 3.4, PIV.z + (L - 3) * Math.sin(th)).add(TT.position); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, platterXY: f => { const R0 = 15.2 * (cur.z === 1 ? 1 : cur.z > .7 ? .83 : .58), rr = lerp(R0 * .93, Math.max(5.6, R0 * .44), f); const th = thetaFor(rr); const v = new THREE.Vector3(PIV.x - (L - 3) * Math.cos(th), PIV.y + 3.4, PIV.z + (L - 3) * Math.sin(th)).add(TT.position); v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }, zoom: () => zoomHalf, lifted: () => lifted && lifted.id};
 // test hook: does the disc pass through a sleeve wall, or a moving sleeve through a shelved one?
@@ -1616,6 +1654,7 @@ window.__rr = {spine: i => { const r = R[i]; const v = r.mesh.localToWorld(new T
     return [...hit]; };
   window.__rr.away = () => R.filter(r => r.mesh.position.distanceTo(r.home) > .3).map(r => r.id);
   window.__rr.restOverlap = () => { const out = []; for (const m of R) for (const o of R) { if (o === m) continue; const g = m.mesh.geometry; g.computeBoundingBox(); const b = g.boundingBox; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, 0, b.max.y]) for (const z of [b.min.z, 0, b.max.z]) { const p = new THREE.Vector3(x * .98, y * .98, z * .98).applyMatrix4(m.mesh.matrixWorld); if (inside(o, p, 0)) out.push(m.id + '>' + o.id); } } return [...new Set(out)]; };
+}
 }
 
 if (/[?&]bake=export/.test(location.search)) {

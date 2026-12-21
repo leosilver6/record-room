@@ -141,11 +141,11 @@ function albumMs(al, track, pos) {
 }
 
 /* ---------- playback ---------- */
-// Music always plays out of the Spotify app (Spotify Connect), never inside the page, on every device.
+// When the in-page player is off or cannot start, music plays out of the Spotify app (Spotify Connect):
 // Record Room picks the Spotify device on this phone, iPad or computer and sends it play, pause and seek.
 const kind = () => /iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) ? 'Tablet'
   : /iPhone|iPod|Android/.test(navigator.userAgent) ? 'Smartphone' : 'Computer';
-/* in the page: Spotify's own player, when this browser can play Spotify's protected audio (not iPhone or iPad Safari) */
+/* in the page: Spotify's own player, wherever this browser can play Spotify's protected audio */
 const canStream = () => signedIn() && / ?streaming ?/.test(' ' + (tok.scope || '') + ' ');
 export const needsReconnect = () => signedIn() && !canStream() && playHere();   // signed in before in-page playback existed
 // Music plays right inside Record Room (Spotify's in-page player) wherever the browser allows it, iPad and iPhone included;

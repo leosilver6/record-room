@@ -2,6 +2,7 @@
 // (remove a record, add one through Spotify search), and the Polaroid photos.
 import * as sp from './spotify.js';
 import {loadEdits, saveEdits, buildRecords, SIZES, favorites, saveFavorites} from './collection.js';
+import {DEBUG} from './debug.js';
 
 const $ = (tag, attrs = {}, ...kids) => { const el = document.createElement(tag); for (const k in attrs) { if (k === 'on') for (const ev in attrs.on) el.addEventListener(ev, attrs.on[ev]); else if (k === 'class') el.className = attrs[k]; else el.setAttribute(k, attrs[k]); } for (const c of kids) el.append(c); return el; };
 export const awakeOn = () => localStorage.getItem('rr-awake') !== 'off';
@@ -30,6 +31,45 @@ export function initMenu() {
     ['photos', 'Polaroids', '<rect x="4" y="3" width="16" height="18" rx="1"/><rect x="7" y="6" width="10" height="9"/>']];
   let tab = (() => { try { const t = localStorage.getItem('rr-set-tab'); return TABS.some(x => x[0] === t) ? t : 'room'; } catch (e) { return 'room'; } })();
   let picking = null, editing = false, adding = false;   // which favorite is being chosen; collection edit and add modes
+
+  // moving the collection to another device: everything is kept per browser, so it travels as one small file.
+  // Polaroid photos and the Spotify sign-in are left out on purpose.
+  const COPY_KEYS = ['rr-collection', 'rr-favorites', 'rr-lighting', 'rr-awake'];
+  let copyNote = '';
+  async function saveCopy() {
+    const data = {app: 'record-room', version: 1, saved: new Date().toISOString(), settings: {}};
+    for (const k of COPY_KEYS) { const v = localStorage.getItem(k); if (v !== null) data.settings[k] = v; }
+    const name = 'record-room-collection.json', file = new File([JSON.stringify(data, null, 1)], name, {type: 'application/json'});
+    // phones and iPads: the share sheet (Save to Files, AirDrop); computers: a normal download
+    const touch = /iPhone|iPad|Android/.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
+    if (touch && navigator.canShare && navigator.canShare({files: [file]})) { try { await navigator.share({files: [file], title: 'Record Room collection'}); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    const a = $('a', {href: URL.createObjectURL(file), download: name}); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+  // only what Record Room itself would have saved is taken from the file
+  function checkCopy(d) {
+    if (!d || d.app !== 'record-room' || !d.settings || typeof d.settings !== 'object') return null;
+    const s = d.settings, out = {}, str = (x, n) => typeof x === 'string' && x.length <= n;
+    if (str(s['rr-collection'], 200000)) {
+      let c = null; try { c = JSON.parse(s['rr-collection']); } catch (e) { return null; }
+      const ok = c && Array.isArray(c.removed) && Array.isArray(c.added) && c.removed.length <= 500 && c.added.length <= 500 && c.removed.every(x => str(x, 60))
+        && c.added.every(a => a && /^sp_[A-Za-z0-9_]{1,60}$/.test(a.id) && /^[A-Za-z0-9]{1,60}$/.test(a.sp) && str(a.t, 300) && str(a.a, 300) && Object.values(SIZES).includes(a.z));
+      if (!ok) return null;
+      out['rr-collection'] = JSON.stringify({removed: c.removed, added: c.added.map(({id, t, a, sp, z}) => ({id, t, a, sp, z}))});
+    }
+    if (str(s['rr-favorites'], 200)) { try { const f = JSON.parse(s['rr-favorites']); if (Array.isArray(f) && f.length === 2 && f.every(x => str(x, 60))) out['rr-favorites'] = JSON.stringify(f); } catch (e) {} }
+    if (str(s['rr-lighting'], 20) && /^[a-z]+$/.test(s['rr-lighting'])) out['rr-lighting'] = s['rr-lighting'];
+    if (s['rr-awake'] === 'on' || s['rr-awake'] === 'off') out['rr-awake'] = s['rr-awake'];
+    return Object.keys(out).length ? out : null;
+  }
+  const loader = $('input', {type: 'file', accept: '.json,application/json', hidden: ''});
+  document.body.append(loader);
+  loader.addEventListener('change', async () => {
+    const f = loader.files && loader.files[0]; loader.value = ''; if (!f) return;
+    let got = null; try { if (f.size < 500000) got = checkCopy(JSON.parse(await f.text())); } catch (e) {}
+    if (!got) copyNote = 'That file is not a Record Room copy, so nothing changed.';
+    else { for (const k in got) try { localStorage.setItem(k, got[k]); } catch (e) {} copyNote = 'Loaded. The shelf updates when you close settings.'; dirty = true; }
+    render();
+  });
   function render() {
     const edits = loadEdits(), recs = buildRecords().map(([id, t, a]) => ({id, t, a}));
     const pane = tab === 'music' ? musicTab() : tab === 'room' ? roomTab() : tab === 'records' ? recordsTab(edits, recs) : photosTab();
@@ -59,7 +99,7 @@ export function initMenu() {
       $('i', {style: 'background:' + (SW[l.id] || '#888')}), l.id === 'auto' ? 'Automatic' : l.name))) : '';
     return $('div', {}, lights ? group('Lighting', lights, now === 'auto' ? $('p', {class: 'note'}, 'Follows the time of day: daylight from 7 AM, afternoon sun from 1 PM, the evening lamp from 5:30 PM.') : '') : '',
       group('Screen', row($('span', {}, 'Keep the screen on while playing'), sw('awk', awakeOn(), on => localStorage.setItem('rr-awake', on ? 'on' : 'off'))),
-        row($('span', {}, 'Show frame rate'), sw('fpsm', localStorage.getItem('rr-fps') === 'on', on => localStorage.setItem('rr-fps', on ? 'on' : 'off')))));
+        DEBUG ? row($('span', {}, 'Show frame rate'), sw('fpsm', localStorage.getItem('rr-fps') === 'on', on => localStorage.setItem('rr-fps', on ? 'on' : 'off'))) : ''));
   }
   const coverEl = r => { const box = $('span', {class: 'cv'}, $('em', {}, r.t)), im = new Image(); im.alt = ''; im.onload = () => box.append(im);
     im.onerror = () => { const al = sp.cachedAlbum(r.id); if (al && al.image && im.src !== al.image) im.src = al.image; }; im.src = import.meta.env.BASE_URL + 'covers/' + r.id + '.jpg'; return box; };
@@ -79,7 +119,11 @@ export function initMenu() {
         picking !== null ? $('p', {class: 'note'}, `Tap the record to stand on the ${picking ? 'right' : 'left'}.`) : '',
         adding || !sp.signedIn() ? addBox(edits) : '', grid,
         dirty ? $('p', {class: 'note'}, 'Changes appear on the shelf when you close settings.') : '',
-        (edits.removed.length || edits.added.length) ? $('button', {class: 'reset', on: {click: () => { saveEdits({removed: [], added: []}); dirty = true; render(); }}}, 'Restore the original 28 records') : ''));
+        (edits.removed.length || edits.added.length) ? $('button', {class: 'reset', on: {click: () => { saveEdits({removed: [], added: []}); dirty = true; render(); }}}, 'Restore the original 28 records') : ''),
+      group('Move to another device',
+        $('p', {class: 'note'}, 'Save your collection, favorites and room settings as a small file, then load it on your phone, iPad or computer. Polaroid photos and the Spotify sign-in stay on this device.'),
+        row($('button', {on: {click: () => { copyNote = ''; saveCopy(); }}}, 'Save a copy'), $('button', {on: {click: () => loader.click()}}, 'Load a copy')),
+        copyNote ? $('p', {class: 'note'}, copyNote) : ''));
   }
   function photosTab() { return group('', $('p', {class: 'note'}, 'Tap a card to choose a photo. Photos stay on this device and are never uploaded.'), photoGrid()); }
   function spStatus() {
