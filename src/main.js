@@ -511,7 +511,7 @@ function knob(x, z) {
 }
 const speedKnob = knob(19.6, 5.6), volKnob = knob(19.6, 11.6); volKnob.rotation.y = -.6;
 function mark(text, x, z, w = 3.2) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), (t => new THREE.MeshStandardMaterial({map: t, emissiveMap: t, color: '#d9d4ca', emissive: '#000000', emissiveIntensity: 0, roughness: .6, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2}))(tex(lblCanvas(text)))); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.06, z); TT.add(m); return m; }
-mark('VOLUME', 19.6, 14.35); mark('33', 18.35, 8.1, 2.7); mark('45', 20.85, 8.1, 2.7);   // printed in front of each knob, where you can read them
+mark('VOLUME', 19.6, 14.35); mark('33', 19.08, 7.8, 2.7); mark('45', 20.12, 7.8, 2.7);   // printed in front of each knob, clear of the resting headshell
 const btn = new THREE.Object3D(), BTN_Y = 0;          // kept for older code paths; the knob is the control now
 const spd = {'33': {key: new THREE.Object3D(), lamp: {material: {}}}, '45': {key: new THREE.Object3D(), lamp: {material: {}}}};
 const hits = [];                                     // the speed knob only shows the speed; the needle starts and stops the platter
@@ -1724,7 +1724,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = 'a51e7c02';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = 'c70d41b8';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 // a file that fails on a weak connection is asked for again (after half a second, then two) before the room gives up on its baked light
 const again = async (f, waits = [500, 2000]) => { for (;;) { try { return await f(); } catch (e) { if (!waits.length) throw e; await new Promise(r => setTimeout(r, waits.shift())); } } };
