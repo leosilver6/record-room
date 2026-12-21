@@ -938,13 +938,19 @@ function sync() {
   knobTo();
   ui();
 }
+// the rear face-out record rising between the wall and the one in front of it: it comes upright as it goes, always through the
+// spot where its top edge rested, so it touches neither (0 is resting, 1 is clear above)
+function riseBehind(r, rest, rx, d) {
+  const h = r.size / 2, ky = rest.y + h * Math.cos(rx), kz = rest.z + h * Math.sin(rx);
+  return p => { const a = rx * (1 - p), y = rest.y + d * p; r.mesh.position.set(rest.x, y, kz - (ky - y) * Math.tan(a)); r.mesh.rotation.x = a; };
+}
 async function slideOut(r) {
   if (r.face) {                                // already facing out: lift it off the ledge and bring it forward
     const p0 = r.mesh.position.clone(), rx0 = r.mesh.rotation.x; r.out = true;
-    const front = R.find(o => o !== r && o.face && !o.out && o.face.z > r.face.z && Math.abs(o.face.x - r.face.x) < r.size);
+    const front = R.find(o => o !== r && o.face && !o.out && o.face.z > r.face.z && Math.abs(o.face.x - r.face.x) < (r.size + o.size) / 2);
     const v = setView('sleeve', front ? 2300 : 1500);
-    if (front) { const d = front.size + 1; await tw(800, p => { r.mesh.position.set(p0.x, p0.y + d * p * Math.cos(rx0), p0.z + d * p * Math.sin(rx0)); }); p0.copy(r.mesh.position); }   // up along its own lean, so it never cuts through the one in front
-    await Promise.all([tw(1500, p => { r.mesh.position.set(lerp(p0.x, sleeveV.x, p), lerp(p0.y, sleeveV.y, p) + (front ? 0 : Math.sin(p * Math.PI) * 4), lerp(p0.z, sleeveV.z, p)); r.mesh.rotation.x = lerp(rx0, 0, p); }), v]);
+    if (front) { const up = riseBehind(r, p0, rx0, front.size + 1); await tw(800, up); p0.copy(r.mesh.position); }
+    await Promise.all([tw(1500, p => { r.mesh.position.set(lerp(p0.x, sleeveV.x, p), lerp(p0.y, sleeveV.y, p) + (front ? 0 : Math.sin(p * Math.PI) * 4), lerp(p0.z, sleeveV.z, p)); r.mesh.rotation.x = lerp(front ? 0 : rx0, 0, p); }), v]);
     return;
   }
   const z0 = r.mesh.position.z;
@@ -959,11 +965,11 @@ async function slideOut(r) {
 async function slideIn(r) {
   if (r.face) {
     const p0 = r.mesh.position.clone(), rx0 = r.mesh.rotation.x, ry0 = r.mesh.rotation.y, h = faceHome(r); r.out = false;
-    const front = R.find(o => o !== r && o.face && !o.out && o.face.z > r.face.z && Math.abs(o.face.x - r.face.x) < r.size);
-    if (front) {                                   // come in above the one in front, then slide down behind it along its own lean
-      const d = front.size + 1, a = h.pos.clone().add(new THREE.Vector3(0, d * Math.cos(h.rx), d * Math.sin(h.rx)));
-      await tw(1500, p => { r.mesh.position.lerpVectors(p0, a, p); r.mesh.rotation.y = lerp(ry0, -Math.PI / 2, p); r.mesh.rotation.x = lerp(rx0, h.rx, p); });
-      await tw(800, p => { r.mesh.position.lerpVectors(a, h.pos, p); });
+    const front = R.find(o => o !== r && o.face && !o.out && o.face.z > r.face.z && Math.abs(o.face.x - r.face.x) < (r.size + o.size) / 2);
+    if (front) {                                   // come in upright above the one in front, then down behind it the way it came up
+      const up = riseBehind(r, h.pos.clone(), h.rx, front.size + 1); up(1); const a = r.mesh.position.clone(); r.mesh.position.copy(p0); r.mesh.rotation.x = rx0;
+      await tw(1500, p => { r.mesh.position.lerpVectors(p0, a, p); r.mesh.rotation.y = lerp(ry0, -Math.PI / 2, p); r.mesh.rotation.x = lerp(rx0, 0, p); });
+      await tw(800, p => up(1 - p));
       return;
     }
     await tw(1600, p => { r.mesh.position.set(lerp(p0.x, h.pos.x, p), lerp(p0.y, h.pos.y, p) + Math.sin(p * Math.PI) * 4, lerp(p0.z, h.pos.z, p)); r.mesh.rotation.x = lerp(rx0, h.rx, p); r.mesh.rotation.y = lerp(ry0, -Math.PI / 2, p); });
