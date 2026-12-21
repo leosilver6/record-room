@@ -66,6 +66,8 @@ composer.addPass(film); composer.addPass(new OutputPass());
 // contact shadows: the soft darkening where things meet (records on the ledge, deck on the dresser, speaker on the top)
 const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight); gtao.blendIntensity = 1;
 gtao.updateGtaoMaterial({radius: 6, distanceExponent: 1.5, thickness: 4, scale: 1.2, samples: matchMedia('(pointer: coarse)').matches ? 8 : 16}); composer.insertPass(gtao, 1);
+// clear things (the glass lid, tape, printed marks) are left out of the contact shadows, or they would darken what is seen through them
+{ const hide = gtao._overrideVisibility; gtao._overrideVisibility = function () { hide.call(this); scene.traverse(o => { if (o.isMesh && o.visible && !o.children.length && [].concat(o.material).every(m => m.transparent || m.transmission > 0)) { o.visible = false; this._visibilityCache.push(o); } }); }; }
 // shadows are redrawn only while something moves (and now and then), not every frame
 renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; let shF = 0;
 let SHADOWS = !/[?&]shadows=0/.test(location.search);   // light shadows and contact shadows; ?shadows=0 turns them off to compare
@@ -483,7 +485,7 @@ const plinth = new THREE.Mesh(new RoundedBoxGeometry(46, 4.2, 36, 4, .35), venee
 const plate = new THREE.Mesh(new RoundedBoxGeometry(45.4, .6, 35.4, 3, .2), satinBlack); plate.position.y = 6.75; plate.castShadow = plate.receiveShadow = true; TT.add(plate);
 const PC = new THREE.Vector3(-5, 7, 2);      // platter centre in TT space
 // platter: polished rim with strobe dots, lathe-turned profile
-const platterGeo = new THREE.LatheGeometry([[0, 0], [15.2, 0], [15.75, .2], [15.75, 1.4], [15.6, 1.6], [0, 1.6]].map(([r, y]) => new THREE.Vector2(r, y)), 160);
+const platterGeo = new THREE.LatheGeometry([[0, 0], [15.1, 0], [15.45, .2], [15.45, 1.4], [15.3, 1.6], [0, 1.6]].map(([r, y]) => new THREE.Vector2(r, y)), 160);
 const strobe = strobeTex(); strobe.repeat.set(4, 1);
 const platter = new THREE.Mesh(platterGeo, new THREE.MeshPhysicalMaterial({map: strobe, metalness: 1, roughness: .2, anisotropy: .6})); platter.position.set(PC.x, PC.y, PC.z); platter.castShadow = platter.receiveShadow = true; TT.add(platter);
 const mat = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, .3, 128), [rubber, new THREE.MeshPhysicalMaterial({map: matTex(), roughness: .95}), rubber]); mat.position.set(PC.x, PC.y + 1.75, PC.z); mat.receiveShadow = true; TT.add(mat);
@@ -508,7 +510,7 @@ function knob(x, z) {
 }
 const speedKnob = knob(19.6, 5.6), volKnob = knob(19.6, 11.6); volKnob.rotation.y = -.6;
 function mark(text, x, z, w = 3.2) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), (t => new THREE.MeshStandardMaterial({map: t, emissiveMap: t, color: '#d9d4ca', emissive: '#000000', emissiveIntensity: 0, roughness: .6, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2}))(tex(lblCanvas(text)))); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.06, z); TT.add(m); return m; }
-mark('VOLUME', 19.6, 14.35); mark('33', 17.0, 8.3, 2.7); mark('45', 22.2, 8.3, 2.7);   // printed in front of each knob, where you can read them
+mark('VOLUME', 19.6, 14.35); mark('33', 18.35, 8.1, 2.7); mark('45', 20.85, 8.1, 2.7);   // printed in front of each knob, where you can read them
 const btn = new THREE.Object3D(), BTN_Y = 0;          // kept for older code paths; the knob is the control now
 const spd = {'33': {key: new THREE.Object3D(), lamp: {material: {}}}, '45': {key: new THREE.Object3D(), lamp: {material: {}}}};
 const hits = [];                                     // the speed knob only shows the speed; the needle starts and stops the platter
@@ -537,7 +539,7 @@ const tube = new THREE.Mesh(new THREE.CylinderGeometry(.3, .36, L - 4, 32), chro
 const gimbal = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 2.4, 40), aluFlat); gimbal.position.set(0, 2.3, 0); gimbal.castShadow = true; armLift.add(gimbal);
 const yoke = new THREE.Mesh(new THREE.TorusGeometry(1.25, .28, 16, 48), chrome); yoke.position.set(0, 3.4, 0); yoke.rotation.y = Math.PI / 2; yoke.castShadow = true; armLift.add(yoke);
 const stub = new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, 4, 24), chrome); stub.rotation.z = Math.PI / 2; stub.position.set(2, 3.4, 0); armLift.add(stub);
-const lift = new THREE.Mesh(new THREE.CapsuleGeometry(.11, 1.9, 4, 10), chrome); lift.rotation.x = Math.PI / 2; lift.position.set(-L + 1.6, 3.5, 1.5); armLift.add(lift);
+const lift = new THREE.Mesh(new THREE.CapsuleGeometry(.11, 1.9, 4, 10), chrome); lift.rotation.x = Math.PI / 2; lift.position.set(-L + .7, 3.5, 1.5); armLift.add(lift);
 // arm rest post and cue lever on the deck
 const ARM_REST = Math.PI / 2;
 { const rx = PIV.x - 15 * Math.cos(ARM_REST), rz = PIV.z + 15 * Math.sin(ARM_REST);
@@ -578,8 +580,13 @@ armHit.userData.kind = 'arm';
 
 // a pair of walnut bookshelf speakers either side of the deck, black cloth grilles, like Leo's own setup
 { const cab = new THREE.MeshPhysicalMaterial({map: woodTex('#6a3f25', 'rgba(20,8,2,', [1, 1], false), roughness: .45, clearcoat: .25, clearcoatRoughness: .25, envMap: scene.environment, envMapIntensity: .3});
-  const clothC = canvas(256, 256), cx = clothC.getContext('2d'); cx.fillStyle = '#1d1d20'; cx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 256; i += 2) { cx.fillStyle = 'rgba(255,255,255,.035)'; cx.fillRect(i, 0, 1, 256); cx.fillStyle = 'rgba(0,0,0,.35)'; cx.fillRect(0, i, 256, 1); }
+  // grille cloth: a plain weave, each thread passing over and under the next, every thread a little lighter or darker than its neighbour
+  const clothC = canvas(256, 256), cx = clothC.getContext('2d'); cx.fillStyle = '#0b0b0d'; cx.fillRect(0, 0, 256, 256);
+  { const N = 16, c = 256 / N, tone = k => { const v = Math.sin(k * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); };
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const over = (i + j) % 2 === 0, l = 40 + 17 * tone(over ? i : j + 50) + 5 * tone(i * 31 + j), x = i * c, y = j * c;
+      const g = over ? cx.createLinearGradient(x, 0, x + c, 0) : cx.createLinearGradient(0, y, 0, y + c), ink = k => `rgb(${l * k | 0},${l * k | 0},${l * k * 1.05 | 0})`;
+      g.addColorStop(0, ink(.35)); g.addColorStop(.45, ink(1.15)); g.addColorStop(1, ink(.4)); cx.fillStyle = g;
+      if (over) cx.fillRect(x + 1.5, y - 1, c - 3, c + 2); else cx.fillRect(x - 1, y + 1.5, c + 2, c - 3); } }
   const cloth = new THREE.MeshStandardMaterial({map: tex(clothC, [6, 10]), color: '#ffffff', roughness: .95});
   const SW = 15, SH = 27, SD = 19;
   for (const sx of [-1, 1]) {
@@ -1330,6 +1337,7 @@ function frame(now) {
   if (phase === 'ready' && !busy && cur) { const tgt = armPlay(cur); armTheta += (tgt - armTheta) * Math.min(1, dt * .9);   // a skip glides over a few seconds
     if (!cueUp) armUp = ARM_DOWN + (playing ? .015 * Math.sin(ang) + .015 : 0); applyArm(); }
   applyCam();
+  if (faceShade) faceShade();
   { const still = !tweens.length && !armDrag && !down; aoK += ((still ? 1 : 0) - aoK) * Math.min(1, dt * (still ? 3 : 8)); gtao.blendIntensity = aoK; gtao.enabled = SHADOWS && aoK > .02; }
   // focus pulls smoothly like a real lens instead of snapping when the shot changes; shelf shots focus on the spines
   const fT = camera.position.distanceTo(viewName.startsWith('shelf') ? SHELF_FOCUS : new THREE.Vector3(cs.lx, cs.ly, cs.lz)); focusD = focusD < 0 ? fT : focusD + (fT - focusD) * Math.min(1, dt * 3.5); bokeh.uniforms.focus.value = focusD;
@@ -1374,7 +1382,7 @@ const ROOM_BOX = new THREE.Box3(new THREE.Vector3(-115, -72, -25), new THREE.Vec
 function fitShadow(key = KEYS[0]) { key.target.updateMatrixWorld(); key.updateMatrixWorld(); key.shadow.updateMatrices(key); const sc = key.shadow.camera, inv = sc.matrixWorldInverse, b = new THREE.Box3(), v = new THREE.Vector3();
   for (let k = 0; k < 8; k++) { v.set(k & 1 ? ROOM_BOX.max.x : ROOM_BOX.min.x, k & 2 ? ROOM_BOX.max.y : ROOM_BOX.min.y, k & 4 ? ROOM_BOX.max.z : ROOM_BOX.min.z).applyMatrix4(inv); b.expandByPoint(v); }
   Object.assign(sc, {left: b.min.x - 2, right: b.max.x + 2, bottom: b.min.y - 2, top: b.max.y + 2, near: Math.max(1, -b.max.z - 5), far: -b.min.z + 5}); sc.updateProjectionMatrix(); key.shadow.needsUpdate = true; }
-let envI = .6;
+let faceShade = null, envI = .6, lightWant = null;   // lightWant: a mode that was asked for and is still loading
 // Automatic: morning and midday soft window light, afternoon sun, then the evening lamp from 5:30 PM until 7 AM (this device's clock)
 function autoMode(d = new Date()) { const h = d.getHours() + d.getMinutes() / 60; return h >= 7 && h < 13 ? 'daylight' : h >= 13 && h < 17.5 ? 'sun' : 'evening'; }
 let autoLight = (() => { try { return localStorage.getItem('rr-lighting') === 'auto'; } catch (e) { return false; } })();
@@ -1470,31 +1478,36 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
     [P0, V(-41, 51.5, 31), V(-44, 46, 31), V(-44, 34, 30), V(-44.3, 22, 30), V(-46, TOP + .3, 31.5), V(-47.1, 9, 32.5), V(-47.1, -3, 33)],
     [P0, V(-33, 51, 30), V(-28.5, 47, 27), V(-26.6, 38, 25), V(-26.5, 30, 24.6)],
     [P0, V(-37, 52.5, 29.5), V(-36.4, 54, 27.5)], [P0, V(-34.4, 52, 31), V(-32, 53.6, 32)], [P0, V(-38.6, 52.4, 32.6), V(-40.2, 53.8, 34)], [P0, V(-35.4, 52.3, 28), V(-35, 53.8, 26)]];
-  // a golden pothos leaf: heart shape with a drawn-out tip, waxy deep green, pale gold streaks that follow the side veins, a sunken midrib
-  // two leaf drawings (a broad heart and a narrower, more twisted one) so no two neighbours look stamped from one mould
-  const LS = 512;
-  const leafArt = (seed, wk, gold, skew) => { const lc = document.createElement('canvas'), hc = document.createElement('canvas'); lc.width = lc.height = hc.width = hc.height = LS;
-    const x = lc.getContext('2d'), h = hc.getContext('2d'), rr = (() => { let v = seed; return () => (v = (v * 16807) % 2147483647) / 2147483647; })();
-    const outline = c => { c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(-30 * wk, 6, -232 * wk, -20, -214 * wk, -190); c.bezierCurveTo(-200 * wk, -300, -70 * wk + skew, -380, -4 + skew, -478); c.quadraticCurveTo(skew * 1.3, -506, 4 + skew, -478); c.bezierCurveTo(70 * wk + skew, -380, 200 * wk, -300, 214 * wk, -190); c.bezierCurveTo(232 * wk, -20, 30 * wk, 6, 0, 0); c.closePath(); };
-    for (const c of [x, h]) c.translate(LS / 2, LS - 14);
-    outline(x); x.save(); x.clip();
-    let g = x.createRadialGradient(0, -200, 20, 0, -200, 300); g.addColorStop(0, '#3a6f24'); g.addColorStop(.7, '#2c5a1c'); g.addColorStop(1, '#203f14'); x.fillStyle = g; x.fillRect(-256, -512, 512, 520);
-    for (let i = 0; i < gold; i++) { const side = rr() < .5 ? -1 : 1, y0 = -40 - rr() * 400, len = 40 + rr() * 150, w = 2 + rr() * 8; x.save(); x.translate(0, y0); x.rotate(side * (1.05 - y0 / -480 * .5) + (rr() - .5) * .25 + (side < 0 ? Math.PI : 0)); x.globalAlpha = .08 + rr() * .3; x.fillStyle = rr() < .5 ? '#cfc967' : '#b9c25a'; x.beginPath(); x.ellipse(len * .5, 0, len * .5, w, 0, 0, 7); x.fill(); x.restore(); }
-    const veins = c => { for (let i = 0; i < 7; i++) for (const side of [-1, 1]) { const y0 = -30 - i * 58, ex = side * (150 - i * 14) * wk, ey = y0 - 80 - i * 6; c.beginPath(); c.moveTo(skew * (i / 7), y0); c.quadraticCurveTo(ex * .45, y0 - 20, ex, ey); c.stroke(); } };
-    x.globalAlpha = .22; x.strokeStyle = '#86b25a'; x.lineWidth = 2; veins(x);
-    x.globalAlpha = .6; x.strokeStyle = '#8fb862'; x.lineWidth = 4.5; x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(skew * .6 + 4, -250, skew, -476); x.stroke();
-    x.globalAlpha = .55; x.strokeStyle = '#18300e'; x.lineWidth = 6; outline(x); x.stroke();
-    // a few small marks of age: a brown nick, a paler patch
-    if (rr() < .6) { x.globalAlpha = .5; x.fillStyle = '#6b5a2a'; x.beginPath(); x.arc((rr() - .5) * 260 * wk, -120 - rr() * 260, 4 + rr() * 6, 0, 7); x.fill(); }
+  // golden pothos leaves: heart shapes with drawn-out tips, a pale midrib, side veins that arc to the edge, and cream-gold marbling
+  // that runs between the veins. Four drawings (plain, marbled, narrow, half gold) share one atlas, so all the leaves use one material
+  const LS = 512, leafAtlas = document.createElement('canvas'), leafBump = document.createElement('canvas'); leafAtlas.width = leafAtlas.height = LS * 2; leafBump.width = leafBump.height = LS;
+  const leafArt = (cell, seed, wk, gold, skew, tone) => { const x = leafAtlas.getContext('2d'), h = leafBump.getContext('2d'), rr = (() => { let v = seed; return () => (v = (v * 16807) % 2147483647) / 2147483647; })();
+    const outline = c => { c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(-30 * wk, 6, -232 * wk, -20, -214 * wk, -190); c.bezierCurveTo(-200 * wk, -300, -70 * wk + skew, -380, -4 + skew, -478); c.quadraticCurveTo(skew * 1.3, -500, 4 + skew, -478); c.bezierCurveTo(70 * wk + skew, -380, 200 * wk, -300, 214 * wk, -190); c.bezierCurveTo(232 * wk, -20, 30 * wk, 6, 0, 0); c.closePath(); };
+    const midrib = c => { c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(skew * .6 + 4, -250, skew, -476); c.stroke(); };
+    const veins = c => { for (let i = 0; i < 8; i++) for (const side of [-1, 1]) { const y0 = -26 - i * 52, ex = side * (190 - i * 17) * wk, ey = y0 - 92 - i * 5; c.beginPath(); c.moveTo(skew * (i / 8), y0); c.bezierCurveTo(ex * .4, y0 - 8, ex * .8, y0 - 40, ex, ey); c.stroke(); } };
+    const ox = cell % 2, oy = cell >> 1; x.save(); x.translate((ox + .5) * LS, (oy + 1) * LS - 14); h.save(); h.translate((ox + .5) * LS / 2, (oy + 1) * LS / 2 - 7); h.scale(.5, .5);
+    outline(x); x.clip();
+    let g = x.createLinearGradient(0, 0, 0, -480); g.addColorStop(0, tone[0]); g.addColorStop(.55, tone[1]); g.addColorStop(1, tone[2]); x.fillStyle = g; x.fillRect(-256, -512, 512, 526);
+    // mottled green: many faint soft patches, no two alike
+    for (let i = 0; i < 70; i++) { x.globalAlpha = .05 + rr() * .07; x.fillStyle = rr() < .5 ? '#16300f' : '#6f9440'; x.beginPath(); x.ellipse((rr() - .5) * 420 * wk, -rr() * 480, 12 + rr() * 34, 8 + rr() * 18, rr() * 3, 0, 7); x.fill(); }
+    // marbling: tapered strokes that leave the midrib and sweep up toward the edge, crowded on one side of the leaf
+    const rich = rr() < .5 ? -1 : 1;
+    for (let i = 0; i < gold; i++) { const side = rr() < .68 ? rich : -rich, y0 = -30 - rr() * 380, len = (50 + rr() * 150) * wk, w = 2 + rr() * rr() * 13, sx = side * rr() * 60 * wk; x.globalAlpha = .16 + rr() * .4; x.fillStyle = ['#d8d08a', '#c3c873', '#a9ba62'][rr() * 3 | 0];
+      x.beginPath(); x.moveTo(sx, y0); x.bezierCurveTo(sx + side * len * .4, y0 - 8 - w, sx + side * len * .8, y0 - 36 - w, sx + side * len, y0 - 78); x.bezierCurveTo(sx + side * len * .75, y0 - 26 + w, sx + side * len * .35, y0 + w, sx, y0); x.fill(); }
+    x.globalAlpha = .3; x.strokeStyle = '#1b3510'; x.lineWidth = 7; veins(x); x.globalAlpha = .3; x.strokeStyle = '#9dbd6c'; x.lineWidth = 2; veins(x);
+    x.globalAlpha = .35; x.strokeStyle = '#16290d'; x.lineWidth = 15; midrib(x); x.globalAlpha = .75; x.strokeStyle = '#a3bf73'; x.lineWidth = 5; midrib(x);
+    x.globalAlpha = .4; x.strokeStyle = '#8a9a52'; x.lineWidth = 5; outline(x); x.stroke();   // the thin paler rim
+    // a mark of age now and then: a dry brown tip or a small nick
+    if (rr() < .6) { x.globalAlpha = .55; x.fillStyle = '#6b5428'; x.beginPath(); x.arc(skew, -482, 16 + rr() * 14, 0, 7); x.fill(); }
     x.restore();
-    h.fillStyle = '#000'; h.fillRect(-256, -512, 512, 520); outline(h); h.save(); h.clip(); g = h.createRadialGradient(0, -220, 10, 0, -220, 260); g.addColorStop(0, '#c8c8c8'); g.addColorStop(1, '#8a8a8a'); h.fillStyle = g; h.fillRect(-256, -512, 512, 520);
-    h.globalAlpha = .5; h.strokeStyle = '#000'; h.lineWidth = 5; veins(h); h.globalAlpha = .9; h.lineWidth = 12; h.beginPath(); h.moveTo(0, 0); h.quadraticCurveTo(skew * .6 + 4, -250, skew, -476); h.stroke(); h.restore();
-    const t = new THREE.CanvasTexture(lc); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return [t, new THREE.CanvasTexture(hc)]; };
-  const ARTS = [leafArt(3, .74, 40, 0), leafArt(9, .62, 18, 14)];   // narrow hearts with drawn-out tips, as real pothos leaves are
+    outline(h); h.clip(); h.fillStyle = '#a8a8a8'; h.fillRect(-256, -512, 512, 526); h.filter = 'none';
+    for (const [w, a] of [[34, .12], [20, .16], [9, .3]]) { h.globalAlpha = a; h.strokeStyle = '#000'; h.lineWidth = w; veins(h); h.lineWidth = w * 1.5; midrib(h); }   // soft valleys along the veins: the blade puffs up between them
+    h.restore(); };
+  leafArt(0, 3, .74, 16, 0, ['#2a5220', '#33632a', '#3d7030']); leafArt(1, 9, .8, 70, 10, ['#2f5a22', '#3b6d2b', '#4c7f35']); leafArt(2, 21, .6, 30, -16, ['#264b1e', '#2e5a26', '#3a6a2c']); leafArt(3, 40, .7, 150, 14, ['#3b682a', '#4f7f34', '#6a9440']);
   // the blade: folded a little along the midrib, curling down toward the tip and lifting at the edges
   const lg = new THREE.PlaneGeometry(1, 1.05, 6, 10).translate(0, .5, 0); { const pa = lg.attributes.position; for (let i = 0; i < pa.count; i++) { const X = pa.getX(i), Y = pa.getY(i); pa.setZ(i, -Math.abs(X) * .3 + X * X * .25 - Y * Y * .28 + Math.sin(Y * 3.1) * .03); } lg.computeVertexNormals(); }
   const probe = [V(0, .02, 0), V(0, 1.05, -.3), V(-.45, .45, -.1), V(.45, .45, -.1), V(0, .55, -.05)], hitsAny = p => SOLID.some(b => b.containsPoint(p));
-  const stemG = [], leafM = [], leafC = [], leafV = []; DECOR.userData.pts = [];
+  let leafHit = null; const stemG = [], leafM = [], leafC = [], leafV = []; DECOR.userData.pts = [];
   const spk = new THREE.Vector3(SPK.x, 0, 28), down = V(0, -1, 0), toCam = V(0, .25, 1).normalize();
   for (const pts of vines) { const cv = new THREE.CatmullRomCurve3(pts); stemG.push(new THREE.TubeGeometry(cv, 64, .1, 5));
     const L = cv.getLength(), n = Math.round(L / 3); for (let i = 0; i <= 48; i++) DECOR.userData.pts.push(cv.getPointAt(i / 48));
@@ -1569,12 +1582,13 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
     // leaves first (a leaf carries the end of its stalk with it), then every stem
     const lp = lg.attributes.position, NV = lp.count, COLS = 7, petioles = stemG.filter(g => g.parameters && g.parameters.tubularSegments === 3 && g.parameters.radialSegments === 4);
     const LOB = photo ? OB.concat([photo]) : OB, wv = []; for (let i = 0; i < NV; i++) wv.push(new THREE.Vector3());
+    leafHit = (pos, m) => { for (let i = 0; i < NV; i++) wv[i].fromBufferAttribute(pos, i).applyMatrix4(m);
+      let best = null; const take = v => { if (v && (!best || v.lengthSq() > best.lengthSq())) best = v; };
+      for (let i = 0; i < NV; i++) { take(worst(wv[i], .03, LOB));
+        for (const j of [i + 1, i + COLS]) { if (j >= NV || (j === i + 1 && (i + 1) % COLS === 0)) continue; for (const f of [.25, .5, .75]) take(worst(t1.copy(wv[i]).lerp(wv[j], f).clone(), .03, LOB, wv[i], wv[j])); } }
+      return best; };
     leafM.forEach((m, li) => { const T = new THREE.Vector3(), m0 = m.clone();
-      const hit = () => { for (let i = 0; i < NV; i++) wv[i].fromBufferAttribute(lp, i).applyMatrix4(m);
-        let best = null; const take = v => { if (v && (!best || v.lengthSq() > best.lengthSq())) best = v; };
-        for (let i = 0; i < NV; i++) { take(worst(wv[i], .03, LOB));
-          for (const j of [i + 1, i + COLS]) { if (j >= NV || (j === i + 1 && (i + 1) % COLS === 0)) continue; for (const f of [.25, .5, .75]) take(worst(t1.copy(wv[i]).lerp(wv[j], f).clone(), .03, LOB, wv[i], wv[j])); } }
-        return best; };
+      const hit = () => leafHit(lp, m);
       let best = null;
       for (let it = 0; it < 8; it++) { best = hit(); if (!best) break; m.setPosition(new THREE.Vector3().setFromMatrixPosition(m).add(best)); T.add(best); }
       if (best) {   // caught between two surfaces (a drawer reveal): step it straight out toward the room instead
@@ -1594,9 +1608,39 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
         if (!any) break; P.needsUpdate = true; centers(); }
     } }
   { const sg = mergeGeometries(stemG.map(g => g.deleteAttribute('uv') && g)); DECOR.add(new THREE.Mesh(sg, new THREE.MeshStandardMaterial({color: '#557a2e', roughness: .6}))); }
-  for (const v of [0, 1]) { const ids = leafM.map((m, i) => i).filter(i => leafV[i] === v); if (!ids.length) continue;
-    const leaves = new THREE.InstancedMesh(lg, new THREE.MeshPhysicalMaterial({map: ARTS[v][0], bumpMap: ARTS[v][1], bumpScale: 1.6, alphaTest: .5, side: THREE.DoubleSide, roughness: .5, clearcoat: .3, clearcoatRoughness: .45}), ids.length);
-    ids.forEach((id, k) => { leaves.setMatrixAt(k, leafM[id]); leaves.setColorAt(k, leafC[id]); }); leaves.computeBoundingSphere(); leaves.castShadow = leaves.receiveShadow = true; DECOR.add(leaves); }
+  // Every leaf gets its own blade: size, width, fold, droop, twist, sideways sweep and a wavy edge. Each one is tried against everything
+  // the vines keep clear of, and eased back toward the plain blade (which is known to fit) until it touches nothing. The stalks stay put.
+  { let seed = 77; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, span = (a, b) => a + (b - a) * rnd(), lp = lg.attributes.position, NV = lp.count, blades = [], sets = [[], []], q = new THREE.Vector3();
+    leafM.forEach((m, li) => { const old = leafV[li], art = rnd() < .42 ? 0 : rnd() < .5 ? 1 : rnd() < .62 ? 2 : 3;
+      const size = span(.8, 1.16), wide = span(.82, 1.12), fold = span(-.16, .3), droop = span(-.14, .34), twist = span(-.7, .7), sweep = span(-.16, .16), wave = span(.01, .05), ph = rnd() * 6.3, wn = span(6, 10);
+      const g = lg.clone(), P = g.attributes.position;
+      const shape = k => { for (let i = 0; i < NV; i++) { const x0 = lp.getX(i), y = lp.getY(i), z0 = lp.getZ(i), S = 1 + (size - 1) * k, a = twist * k * y * y;
+          let x = x0 * (1 + (wide - 1) * k), z = z0 - Math.abs(x0) * fold * k - y * y * droop * k + Math.sin(y * wn + ph + (x0 < 0 ? 2 : 0)) * wave * k * Math.min(1, Math.abs(x0) * 3);
+          const zc = -y * y * (.28 + droop * k), dz = z - zc, c = Math.cos(a), sn = Math.sin(a); z = zc + dz * c + x * sn; x = x * c - dz * sn + sweep * k * y * y;
+          P.setXYZ(i, x * S, y * S * (1 - Math.abs(droop) * k * .12), z * S); } };
+      // the glass lid swings through everything right of x = -23 above the deck: no leaf may reach into it
+      const inLid = () => { for (let i = 0; i < NV; i++) { q.fromBufferAttribute(P, i).applyMatrix4(m); if (q.x > -23.35 && q.y > 21.5 && q.z < 56) return true; } return false; };
+      let fits = false; for (const k of [1, .75, .5, .25, 0]) { shape(k); if ((fits = !(leafHit && leafHit(P, m)) && !inLid())) break; }
+      if (!fits && inLid()) {   // turn it on its stalk, away from the lid (and make it smaller if that is not enough)
+        const m0 = m.clone(), o = new THREE.Vector3().setFromMatrixPosition(m), turn = new THREE.Matrix4(), T = new THREE.Vector3();
+        search: for (const sc of [1, .85, .7, .55]) for (const a of [.2, .4, .6, .8, 1, 1.2, 1.5]) for (const ax of [V(0, 0, -1), V(0, 1, 0), V(0, -1, 0), V(0, .7, -.7), V(0, -.7, -.7)]) {
+          turn.makeRotationAxis(ax.normalize(), a); m.copy(m0).setPosition(0, 0, 0).premultiply(turn).scale(T.set(sc, sc, sc)).setPosition(o);
+          for (const k of [1, .5, 0]) { shape(k); if ((fits = !leafHit(P, m) && !inLid())) break search; } }
+        if (!fits) console.warn('leaf still in the way of the lid', li); }
+      const U = g.attributes.uv; for (let i = 0; i < NV; i++) U.setXY(i, (art % 2 + U.getX(i)) / 2, 1 - ((art >> 1) + 1 - U.getY(i)) / 2);
+      g.applyMatrix4(m); g.computeVertexNormals(); const mid = new THREE.Vector3().fromBufferAttribute(g.attributes.position, 38), r = new THREE.Vector3().setFromMatrixColumn(m, 0).length() * .42;
+      for (const i of [3, 35, 38, 41, 73]) DECOR.userData.pts.push(new THREE.Vector3().fromBufferAttribute(g.attributes.position, i));
+      blades.push({g, mid, r, li}); sets[old].push(g); });
+    // leaves shade the leaves behind them: how much of the room's light each point loses to the blades in front of and above it
+    const L = V(-.25, .6, .76).normalize(), c = new THREE.Color();
+    for (const b of blades) { const P = b.g.attributes.position, col = new Float32Array(NV * 3), near = blades.filter(o => o !== b && o.mid.distanceTo(b.mid) < 14 && q.copy(o.mid).sub(b.mid).dot(L) > -b.r);
+      c.copy(leafC[b.li]); { const k = 1.12 + .3 * rnd(), w = span(-.07, .07); c.r *= k * (1 + w); c.g *= k; c.b *= k * (1 - w); }
+      for (let i = 0; i < NV; i++) { let open = 1; for (const o of near) { q.fromBufferAttribute(P, i).negate().add(o.mid); const t = q.dot(L); if (t < .15) continue; const d = Math.sqrt(Math.max(0, q.lengthSq() - t * t)), spread = o.r * .7 + t * .25; open *= 1 - .6 * (1 - THREE.MathUtils.smoothstep(d, spread * .45, spread * 1.3)) * Math.min(1, o.r * o.r * 1.6 / (spread * spread)); }
+        open = .3 + .7 * open; col[i * 3] = c.r * open; col[i * 3 + 1] = c.g * open; col[i * 3 + 2] = c.b * open; }
+      b.g.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
+    const map = new THREE.CanvasTexture(leafAtlas); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = maxAniso;
+    const mat = new THREE.MeshStandardMaterial({map, bumpMap: new THREE.CanvasTexture(leafBump), bumpScale: 1.4, alphaTest: .5, side: THREE.DoubleSide, roughness: .56, vertexColors: true, envMapIntensity: .8});
+    for (const set of sets) if (set.length) { const leaves = new THREE.Mesh(mergeGeometries(set), mat); leaves.castShadow = leaves.receiveShadow = true; leaves.userData.live = true; leaves.raycast = () => {}; DECOR.add(leaves); } }   // two meshes: the baked room counts the room's pieces in order
   curlCards(window.__rrPolFront);   // after the vines: they are routed over the flat cards
   // --- Leo's ukulele case: black faux-croc, leaning on the dresser's right side, its edge to the room (one mesh, no metal or stitching) ---
   { const sh = new THREE.Shape(), P = [[0, 0], [12.5, 1], [14, 9], [12, 17], [10, 23], [11, 30], [9.5, 37], [5, 40], [4.5, 58], [6, 61], [5.5, 68], [0, 69.5]];
@@ -1619,7 +1663,7 @@ photoPass();
     if (!done.has(m)) { const c = m.clone(); c.color = m.color.clone().multiply(LIGHT_WALNUT); done.set(m, c); } o.material = done.get(m); }); }
 lightPreset(lightName);
 Object.assign(window.recordRoom, {setLighting: n => { if (n === 'auto') { autoLight = true; try { localStorage.setItem('rr-lighting', 'auto'); } catch (e) {} lightPreset(autoMode()); } else { autoLight = false; lightPreset(n, true); } },
-  lighting: () => autoLight ? 'auto' : lightName, lightingNow: () => lightName, lightings: () => Object.entries(LIGHTS).map(([id, L]) => ({id, name: L.name})).concat([{id: 'auto', name: 'Automatic (time of day)'}])});
+  lighting: () => autoLight ? 'auto' : lightWant || lightName, lightingNow: () => lightName, lightings: () => Object.entries(LIGHTS).map(([id, L]) => ({id, name: L.name})).concat([{id: 'auto', name: 'Automatic (time of day)'}])});
 // while Automatic is on, the room changes mode when the hour comes round (never in the middle of a move), and on coming back to the app
 { const tick = () => { if (autoLight && !busy && document.visibilityState === 'visible' && autoMode() !== lightName) lightPreset(autoMode()); };
   setInterval(tick, 30000); document.addEventListener('visibilitychange', () => setTimeout(tick, 600)); }
@@ -1683,8 +1727,8 @@ window.__rrBakeReady = (async () => {
     if (!same || unsafe.length) { const name = i => i + ':' + (all[i] ? (all[i].name || all[i].geometry.type.replace('Geometry', '')) + '@' + all[i].matrixWorld.elements.slice(12, 15).map(v => v.toFixed(1)).join(',') : 'missing');
       console.warn('baked light skipped: the room changed since the bake'); window.__rrBakeState = 'live (bake mismatch ' + (bad.length ? 'moved ' + bad.slice(0, 3).map(name).join(' ') : unsafe.length ? 'not fixed ' + unsafe.slice(0, 3).map(name).join(' ') : info.fingerprint + ' vs ' + BR.fingerprint(all, info.static)) + ')'; return; }
     const [{GLTFLoader}, gl] = await Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), null]);
-    const tl = new THREE.TextureLoader(), maps = {};
-    const lm = n => maps[n] || (maps[n] = tl.loadAsync(base + 'lm-' + n + '.png' + v).then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.channel = 1; t.anisotropy = 4; renderer.initTexture(t); return t; }));
+    const tl = new THREE.TextureLoader(), maps = {}, ready = {};
+    const lm = n => maps[n] || (maps[n] = tl.loadAsync(base + 'lm-' + n + '.png' + v).then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.channel = 1; t.anisotropy = 4; renderer.initTexture(t); ready[n] = t; return t; }, e => { delete maps[n]; throw e; }));
     const [g, first] = await Promise.all([new GLTFLoader().loadAsync(base + 'room.glb' + v), lm(lightName)]);
     const src = BR.keyMaterials(all, info.static), mats = [], root = new THREE.Group(); root.name = 'baked';
     g.scene.updateMatrixWorld(true);
@@ -1713,8 +1757,30 @@ window.__rrBakeReady = (async () => {
     const lightCards = () => { if (!cards) return; const d = new THREE.Vector3(), main = lamp.visible ? lamp : key; if (lamp.visible) d.copy(lamp.position); else for (const k of KEYS) d.addScaledVector(k.position, 1 / KEYS.length);
       cards.relight(d.sub(key.target.position).normalize(), main.color, lightName === 'evening' ? .3 : .5); };
     lightCards();
-    const set = n => { if (!info.presets[n]) return; lm(n).then(t => { if (lightName !== n) return; for (const m of mats) { m.lightMap = t; m.lightMapIntensity = Math.PI * info.presets[n].scale; } }); };
-    const lp0 = lightPreset; lightPreset = (n, save) => { lp0(n, save); set(lightName); tintLid(); lightCards(); };
+    // the soft shadows of the two face-out sleeves on the wall. They are not in the bake, because those sleeves come and go: each one is a
+    // single quad, cast from where the light is, that follows its sleeve and fades as the sleeve comes away from the wall
+    { const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), im = x.createImageData(S, S), PAD = .1, sm = THREE.MathUtils.smoothstep;
+      for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const u = (i + .5) / S, v = (j + .5) / S; im.data[(j * S + i) * 4 + 3] = 255 * sm(Math.min(u, 1 - u), 0, PAD * 2 / (1 + PAD * 2)) * sm(v, 0, PAD * 2 / (1 + PAD)); }
+      x.putImageData(im, 0, 0); const tx = new THREE.CanvasTexture(c), a = new THREE.Vector3(), l = new THREE.Vector3(), sun = new THREE.Vector3(), WALL = -23.98;
+      const quads = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({map: tx, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1}));
+        m.name = 'sleeve-shadow'; m.renderOrder = -2; m.frustumCulled = false; m.raycast = () => {}; m.visible = false; root.add(m); return m; });
+      const DEEP = {daylight: .5, evening: .72, sun: .66, studio: .6};
+      faceShade = () => { const at = R.filter(r => r.face);
+        quads.forEach((m, k) => { const r = at[k], g = r && r.mesh; if (!r) { m.visible = false; return; }
+          const away = Math.max(0, g.position.z - r.home.z) + Math.abs(g.position.y - r.home.y) + Math.abs(g.position.x - r.home.x), o = r.onEasel ? 0 : DEEP[lightName] * (1 - sm(away, .5, 14));
+          if (!(m.visible = o > .01)) return; m.material.opacity = o;
+          const key1 = lightName + g.position.x + '/' + g.position.y + '/' + g.position.z + '/' + r.size; if (m.userData.at === key1) return; m.userData.at = key1;
+          sun.set(0, 0, 0); if (!lamp.visible) { for (const K of KEYS) sun.addScaledVector(K.position, 1 / KEYS.length); sun.sub(key.target.position); }
+          g.updateMatrixWorld(); const h = r.size / 2, P = m.geometry.attributes.position;
+          for (let i = 0; i < 4; i++) { a.set(0, i < 2 ? h * (1 + PAD * 2) : -h, (i % 2 ? -1 : 1) * h * (1 + PAD * 2)).applyMatrix4(g.matrixWorld);   // the sleeve's own plane, a little wider for the soft edge
+            if (lamp.visible) l.copy(lamp.position).sub(a); else l.copy(sun); a.addScaledVector(l, -Math.max(0, a.z - WALL) / l.z); P.setXYZ(i, a.x, Math.max(a.y, ROWB[0] - .5), WALL); }   // never below the ledge the sleeve stands on
+          P.needsUpdate = true; }); }; }
+    const set = n => { for (const m of mats) { m.lightMap = ready[n]; m.lightMapIntensity = Math.PI * info.presets[n].scale; } };
+    // the baked room and everything lit live (arm, records, exposure) change mode in the same frame: the new lightmap goes on first, so the reflections lp0 captures are of the new light too
+    const lp0 = lightPreset, turn = (n, save) => { lightWant = null; set(n); lp0(n, save); tintLid(); lightCards(); };
+    lightPreset = (n, save) => { if (!LIGHTS[n] || !info.presets[n]) return; if (ready[n]) return turn(n, save);
+      lightWant = n; lm(n).then(() => { if (lightWant === n) turn(n, save); }, () => { if (lightWant === n) lightWant = null; }); };
+    if (!ready[lightName]) lightPreset(lightName); else set(lightName);   // the mode may have changed while the room was loading
     window.__rrBakeState = 'baked';
     window.__rrBaked = {meshes: root.children.length, hidden: info.static.length, mats, set};
   } catch (e) { console.warn('baked light skipped', e); window.__rrBakeState = 'live (bake failed)'; }
