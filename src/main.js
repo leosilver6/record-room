@@ -940,7 +940,7 @@ function riseBehind(r, rest, rx, d) {
 async function slideOut(r) {
   if (r.face) {                                // already facing out: lift it off the ledge and bring it forward
     const p0 = r.mesh.position.clone(), rx0 = r.mesh.rotation.x; r.out = true;
-    const front = R.find(o => o !== r && o.face && !o.out && o.face.z > r.face.z && Math.abs(o.face.x - r.face.x) < r.size);
+    const front = R.find(o => o !== r && o.face && !o.out && o.face.z > r.face.z && Math.abs(o.face.x - r.face.x) < (r.size + o.size) / 2);
     const v = setView('sleeve', front ? 2300 : 1500);
     if (front) { const up = riseBehind(r, p0, rx0, front.size + 1); await tw(800, up); p0.copy(r.mesh.position); }
     await Promise.all([tw(1500, p => { r.mesh.position.set(lerp(p0.x, sleeveV.x, p), lerp(p0.y, sleeveV.y, p) + (front ? 0 : Math.sin(p * Math.PI) * 4), lerp(p0.z, sleeveV.z, p)); r.mesh.rotation.x = lerp(front ? 0 : rx0, 0, p); }), v]);
@@ -958,7 +958,7 @@ async function slideOut(r) {
 async function slideIn(r) {
   if (r.face) {
     const p0 = r.mesh.position.clone(), rx0 = r.mesh.rotation.x, ry0 = r.mesh.rotation.y, h = faceHome(r); r.out = false;
-    const front = R.find(o => o !== r && o.face && !o.out && o.face.z > r.face.z && Math.abs(o.face.x - r.face.x) < r.size);
+    const front = R.find(o => o !== r && o.face && !o.out && o.face.z > r.face.z && Math.abs(o.face.x - r.face.x) < (r.size + o.size) / 2);
     if (front) {                                   // come in upright above the one in front, then down behind it the way it came up
       const up = riseBehind(r, h.pos.clone(), h.rx, front.size + 1); up(1); const a = r.mesh.position.clone(); r.mesh.position.copy(p0); r.mesh.rotation.x = rx0;
       await tw(1500, p => { r.mesh.position.lerpVectors(p0, a, p); r.mesh.rotation.y = lerp(ry0, -Math.PI / 2, p); r.mesh.rotation.x = lerp(rx0, 0, p); });
