@@ -15,7 +15,7 @@
   "bugs": {
     "url": "https://github.com/leosilver6/record-room/issues"
   },
-  "homepage": "https://github.com/leosilver6/record-room#readme",
+  "homepage": "https://leosilver6.github.io/record-room/",
   "dependencies": {
     "@pmndrs/assets": "^1.7.0",
     "three": "^0.187.0"

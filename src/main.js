@@ -1265,6 +1265,41 @@ cvs.addEventListener('pointerup', e => {
 
 $('sp').onclick = e => { e.preventDefault(); sp.signIn(); };
 addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (phase !== 'shelf') putBack(); else if (zoomHalf !== null) zoomOut(); });
+// keyboard: the arrow keys move along the shelf, Enter or Space takes the record out, then the disc, then drops or lifts the needle;
+// 1 and 2 take down the left and right face-out favorites; Escape (above) steps back
+addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !document.body.classList.contains('ready')) return;
+  const menu = document.getElementById('menu'); if (menu && !menu.hidden) return;
+  if (e.target && e.target.closest && e.target.closest('input, select, textarea, button, a')) return;
+  const k = e.key;
+  if (k === 'ArrowLeft' || k === 'ArrowRight') {
+    if (phase !== 'shelf' || busy) return; e.preventDefault();
+    const row = SHELF.filter(r => !r.out && !r.face); if (!row.length) return;
+    const first = k === 'ArrowLeft' ? row.length - 1 : 0;
+    if (zoomHalf === null) { zoomTo().then(() => { if (!lifted && phase === 'shelf') liftRec(row[first]); }); return; }
+    const i = row.indexOf(lifted);
+    liftRec(row[i < 0 ? first : Math.max(0, Math.min(row.length - 1, i + (k === 'ArrowLeft' ? -1 : 1)))]); return;
+  }
+  if (k === 'Enter' || k === ' ') {
+    e.preventDefault(); if (busy || e.repeat) return;
+    if (phase === 'shelf') {
+      if (lifted) { const r = lifted; lifted = null; showCap(null); zoomHalf = null; pull(r); }
+      else if (zoomHalf === null) zoomTo();
+      else { const row = SHELF.filter(r => !r.out && !r.face); if (row.length) liftRec(row[0]); }
+      return;
+    }
+    if (phase === 'sleeve') { takeOut(); return; }
+    if (phase === 'loaded' || phase === 'ready') {
+      if (camTween) return;
+      if (viewName !== 'close') { if (viewName === 'easel') { showSong(null); turnSleeve(cur, false); } setView('close', 1500); return; }
+      armTap();
+    }
+    return;
+  }
+  if ((k === '1' || k === '2') && phase === 'shelf' && !busy) {
+    const r = R.find(x => x.face && x.id === FAVS[+k - 1]); if (r) { e.preventDefault(); lower(); zoomHalf = null; pull(r); }
+  }
+});
 
 /* ---------- loop ---------- */
 let last = performance.now(), focusD = -1, aoK = 0, shTail = 0, fpsN = 0, fpsMax = 0, fpsT = performance.now();
@@ -1646,7 +1681,7 @@ window.__rrBakeReady = (async () => {
       console.warn('baked light skipped: the room changed since the bake'); window.__rrBakeState = 'live (bake mismatch ' + (bad.length ? 'moved ' + bad.slice(0, 3).map(name).join(' ') : unsafe.length ? 'not fixed ' + unsafe.slice(0, 3).map(name).join(' ') : info.fingerprint + ' vs ' + BR.fingerprint(all, info.static)) + ')'; return; }
     const [{GLTFLoader}, gl] = await Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), null]);
     const tl = new THREE.TextureLoader(), maps = {};
-    const lm = n => maps[n] || (maps[n] = tl.loadAsync(base + 'lm-' + n + '.png' + v).then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.channel = 1; t.anisotropy = 4; renderer.initTexture(t); return t; }));
+    const lm = n => maps[n] || (maps[n] = tl.loadAsync(base + 'lm-' + n + '.webp' + v).then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.channel = 1; t.anisotropy = 4; renderer.initTexture(t); return t; }));
     const [g, first] = await Promise.all([new GLTFLoader().loadAsync(base + 'room.glb' + v), lm(lightName)]);
     const src = BR.keyMaterials(all, info.static), mats = [], root = new THREE.Group(); root.name = 'baked';
     g.scene.updateMatrixWorld(true);

@@ -20,10 +20,18 @@ The button on the turntable opens settings, a sheet with four tabs:
 
 - **Music:** connect or disconnect Spotify, and choose where music plays (right here in Record Room, or the Spotify app on this device).
 - **Room:** lighting (daylight, afternoon sun, evening lamp, studio, or Automatic, which follows the time of day) and keeping the screen on while a record plays.
-- **Records:** the two favorites that stand face-out on the ledge, and the collection itself (remove a record, or add one through Spotify search).
+- **Records:** the two favorites that stand face-out on the ledge, the collection itself (remove a record, or add one through Spotify search), and **Save a copy** / **Load a copy** to move the collection to another device.
 - **Polaroids:** photos from this device for the cards in the room.
 
-Collection changes, favorites and settings are saved in this browser only (localStorage), and Polaroid photos are kept in this browser's IndexedDB. They do not sync between devices and are never uploaded.
+Collection changes, favorites and settings are saved in this browser only (localStorage), and Polaroid photos are kept in this browser's IndexedDB. Nothing is uploaded. To move the collection, favorites and room settings to another device, use **Save a copy** in the Records tab (a small `record-room-collection.json` file; on a phone or iPad it opens the share sheet, so it can go to Files or AirDrop), then **Load a copy** on the other device. Polaroid photos and the Spotify sign-in are not included.
+
+## Keyboard
+
+- **Left and Right arrows:** move along the shelf, lifting one record at a time.
+- **Enter or Space:** take the lifted record out, then take the disc out of its sleeve, then drop or lift the needle.
+- **1 and 2:** take down the left or right face-out favorite.
+- **Escape:** put the record back, or step back from the shelf.
+- **Tab:** reaches the settings button.
 
 ## Spotify
 
@@ -53,7 +61,8 @@ The room's soft light and shadows are baked ahead of time into `public/bake/` (o
 1. `npm run build`, then `npx vite preview --port 4173`.
 2. `node tools/bake/export.cjs <out dir>` saves the room and lighting presets (it opens the app with `?bake=export`).
 3. `python tools/bake/bake_room.py <room.glb> <meta.json> <out dir>` bakes the lightmaps in Blender (`pip install bpy`).
-4. Copy the results into `public/bake/`.
+4. `python tools/bake/webp.py <out dir>` turns the lightmaps into small WebP files (about 80 KB each instead of 1.5 MB; needs `pip install pillow`).
+5. Copy `room.glb`, `bake.json` and the `lm-*.webp` files into `public/bake/`.
 
 Every pull request and every deploy runs `tools/bake/check.cjs`, which fails if the built app falls back to live shadows.
 
