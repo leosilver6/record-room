@@ -16,6 +16,7 @@ const D = buildRecords();               // the built-in list with this device's 
 import * as sp from './spotify.js';
 import {cover} from './covers.js';
 import {TRACKS} from './tracks.js';
+import {blankAtlas, curlCards, bakeCards} from './polaroid-cards.js';
 import {DEBUG} from './debug.js';
 
 const $ = i => document.getElementById(i);
@@ -1453,10 +1454,11 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
       const m = new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2], 'YXZ')), new THREE.Vector3(1, 1, 1));
       const f = new THREE.PlaneGeometry(8.8, 10.7).translate(0, 0, .02), uv = f.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, ((cell % 3) + uv.getX(i)) / 3, 1 - (((cell / 3 | 0) + 1 - uv.getY(i)) / 2));
       fronts.push(f.applyMatrix4(m)); const b = new THREE.BoxGeometry(8.8, 10.7, .07).translate(0, 0, -.035); b.deleteAttribute('uv'); backs.push(b.applyMatrix4(m)); }
-    DECOR.add(Object.assign(window.__rrPolFront = new THREE.Mesh(mergeGeometries(fronts), new THREE.MeshPhysicalMaterial({color: '#ece5d3', roughness: .55, clearcoat: .6, clearcoatRoughness: .25})), {userData: {live: true}}));
-    DECOR.add(new THREE.Mesh(mergeGeometries(backs), new THREE.MeshStandardMaterial({color: '#e4e1d8', roughness: .8})));
+    DECOR.add(Object.assign(window.__rrPolFront = new THREE.Mesh(mergeGeometries(fronts), new THREE.MeshPhysicalMaterial({map: blankAtlas(), roughness: .55, clearcoat: .6, clearcoatRoughness: .25})), {userData: {live: true}}));
+    const flatBacks = new THREE.Mesh(mergeGeometries(backs), new THREE.MeshStandardMaterial({color: '#e4e1d8', roughness: .8}));   // only the bake sees these: they catch the light that polaroid-cards.js puts on the curled cards
+    flatBacks.visible = /[?&]bake=/.test(location.search); DECOR.add(flatBacks);
     const tp = [[-64.3, 76.2, -23.78, .5], [-58, 69.6, -23.62, -.35], [53.4, 76.8, -23.78, .12]].map(([x, y, z, rz]) => new THREE.PlaneGeometry(3.2, 1.1).rotateZ(rz).translate(x, y, z));
-    DECOR.add(new THREE.Mesh(mergeGeometries(tp), new THREE.MeshStandardMaterial({color: '#efe6c8', roughness: .9, transparent: true, opacity: .72}))); }
+    DECOR.add(window.__rrPolFront.userData.tape = new THREE.Mesh(mergeGeometries(tp), new THREE.MeshStandardMaterial({color: '#efe6c8', roughness: .9, transparent: true, opacity: .72}))); }
   // --- the pothos: long overgrown vines spill over the speaker, along the dresser and over its edge; short ones arch up ---
   const P0 = new THREE.Vector3(potC.x, potC.y + 6.3, potC.z), V = (x, y, z) => new THREE.Vector3(x, y, z), sT = TOP + 1.5 + .2;   // sT: the top of the 45s
   const vines = [
@@ -1595,6 +1597,7 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
   for (const v of [0, 1]) { const ids = leafM.map((m, i) => i).filter(i => leafV[i] === v); if (!ids.length) continue;
     const leaves = new THREE.InstancedMesh(lg, new THREE.MeshPhysicalMaterial({map: ARTS[v][0], bumpMap: ARTS[v][1], bumpScale: 1.6, alphaTest: .5, side: THREE.DoubleSide, roughness: .5, clearcoat: .3, clearcoatRoughness: .45}), ids.length);
     ids.forEach((id, k) => { leaves.setMatrixAt(k, leafM[id]); leaves.setColorAt(k, leafC[id]); }); leaves.computeBoundingSphere(); leaves.castShadow = leaves.receiveShadow = true; DECOR.add(leaves); }
+  curlCards(window.__rrPolFront);   // after the vines: they are routed over the flat cards
   // --- Leo's ukulele case: black faux-croc, leaning on the dresser's right side, its edge to the room (one mesh, no metal or stitching) ---
   { const sh = new THREE.Shape(), P = [[0, 0], [12.5, 1], [14, 9], [12, 17], [10, 23], [11, 30], [9.5, 37], [5, 40], [4.5, 58], [6, 61], [5.5, 68], [0, 69.5]];
     sh.moveTo(0, 0); sh.splineThru([...P.slice(1).map(([x, y]) => new THREE.Vector2(x, y)), ...P.slice().reverse().slice(1).map(([x, y]) => new THREE.Vector2(-x, y))]);
@@ -1662,7 +1665,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b28b509';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6c4d21a7';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
@@ -1705,8 +1708,13 @@ window.__rrBakeReady = (async () => {
     scene.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m && m.transmission > 0) { const edge = m.thickness > 1; m.transmission = 0; m.transparent = true; m.depthWrite = false; m.opacity = edge ? .45 : .2; m.userData.flatGlass = edge ? .38 : .115; m.needsUpdate = true; lidGlass.push(m); } });
     const tintLid = () => { for (const m of lidGlass) m.color.copy(acrylic.attenuationColor).multiplyScalar(m.userData.flatGlass); };   // the light mode's lid tint (LID table) carries over
     tintLid();
+    // the Polaroids: baked light on the curled cards, and their soft shadows
+    const cards = bakeCards(window.__rrPolFront, root, first, Math.PI * info.presets[lightName].scale); if (cards) mats.push(...cards.materials);
+    const lightCards = () => { if (!cards) return; const d = new THREE.Vector3(), main = lamp.visible ? lamp : key; if (lamp.visible) d.copy(lamp.position); else for (const k of KEYS) d.addScaledVector(k.position, 1 / KEYS.length);
+      cards.relight(d.sub(key.target.position).normalize(), main.color, lightName === 'evening' ? .3 : .5); };
+    lightCards();
     const set = n => { if (!info.presets[n]) return; lm(n).then(t => { if (lightName !== n) return; for (const m of mats) { m.lightMap = t; m.lightMapIntensity = Math.PI * info.presets[n].scale; } }); };
-    const lp0 = lightPreset; lightPreset = (n, save) => { lp0(n, save); set(lightName); tintLid(); };
+    const lp0 = lightPreset; lightPreset = (n, save) => { lp0(n, save); set(lightName); tintLid(); lightCards(); };
     window.__rrBakeState = 'baked';
     window.__rrBaked = {meshes: root.children.length, hidden: info.static.length, mats, set};
   } catch (e) { console.warn('baked light skipped', e); window.__rrBakeState = 'live (bake failed)'; }
