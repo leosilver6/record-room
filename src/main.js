@@ -1149,6 +1149,8 @@ async function putBack(silent) {
     await tw(800, p => discPose(new THREE.Vector3(c.x, lerp(c.y, top.y, p), c.z), rx0));
     // the camera rises with the disc to a spot clear of everything, then the sleeve comes over, then the disc goes in by the right edge
     await Promise.all([setView('sleeveOut', 1900), tw(1900, p => discPose(bez(top, mid2V(), holdV(), p), lerp(rx0, Math.PI / 2, p)))]);
+    if (r.turnT > 0) r.backOut = true;               // still on its way round: finish that too
+    if (r.backOut) await turnSleeve(r, false);       // the front comes round first, while the lid is still up
     wait(600).then(() => openLid(false)); await fromEasel(r, 1500);   // the lid closes once the sleeve has left the easel, so it never swings through it
     { const h = discG.position.clone(); await tw(700, p => discPose(h.clone().lerp(outV(), p), Math.PI / 2)); }
     await Promise.all([tw(1000, p => { discG.position.x = OUT_X * (1 - p); }), setView('sleeve', 1000)]);
