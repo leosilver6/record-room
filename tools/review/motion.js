@@ -37,6 +37,7 @@ window.__motion = async id => {
     }
     if (n++ % 2 || !T.cur) return;                      // every other frame is enough for things passing through
     for (const o of panes) { hit(step + ': lid in sleeve', inSleeve(r, o)); if (T.discG.visible) hit(step + ': disc in lid', inPane(T.discM, o)); }
+    hit(step + ': sleeve in the wall', -24 - new THREE.Box3().setFromObject(r.mesh, true).min.z);
     if (r.face) for (const o of T.R) if (o.face && o !== r) hit(step + ': through the other face-out record', inSleeve(r, o.mesh));
   };
   const go = async (name, f, extra) => { step = name; f(); await V.idle(look); if (extra) await V.run(extra, look); };
