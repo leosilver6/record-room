@@ -67,6 +67,8 @@ The room's soft light and shadows are baked ahead of time into `public/bake/` (o
 
 Every pull request and every deploy runs `tools/bake/check.cjs`, which fails if the built app falls back to live shadows.
 
+Every pull request also runs `tools/review/check.cjs`: whole plays of four records looked at frame by frame (nothing passes through a sleeve, nothing jumps), every tap and key on five screen sizes, and the needle against a made-up Spotify. To run it here: `npx vite build -c tools/review/vite.config.js`, `npx vite preview --outDir dist-review --host 127.0.0.1 --port 4174`, then `node tools/review/check.cjs room` (or `controls phoneP`, `music sdk`).
+
 ## Testing and debugging
 
 Test helpers (`window.__rr` and related hooks) and the frame rate readout in settings load only in development (`npm run dev`), or when the address ends in `?debug` (for example `https://leosilver6.github.io/record-room/?debug`). Everyone else gets the room without them. `?shadows=live` skips the baked lighting.

@@ -212,7 +212,8 @@ function backCanvas(r) {
   if (tr) {
     const n0 = Math.max(tr.A.length, (tr.B || []).length);
     let lh = Math.min(19, (S - 190) / Math.max(1, n0)), fs = Math.min(12, lh * .68), wr = null;
-    const lay = () => [tr.A, tr.B || []].map(list => list.map(([t, ms]) => { x.font = `400 ${fs}px ${SANS}`; const d = ms ? fmt(ms) : ''; return wrapTitle(x, t, colW - 16 - x.measureText(d).width - 8); }));
+    const lay = () => [tr.A, tr.B || []].map(list => list.map(([t, ms]) => { x.font = `400 ${fs}px ${SANS}`; const d = ms ? fmt(ms) : '', w = colW - 16 - x.measureText(d).width - 8, ls = wrapTitle(x, t, w);
+      return ls.length === 3 && x.measureText(ls[2]).width > w * 1.1 ? wrapTitle(x, t.replace(/\s*[[(]feat[^\])]*[\])]/i, ''), w) : ls; }));   // a guest list too long for three lines is left out, not squashed
     for (let pass = 0; pass < 3; pass++) { wr = lay(); const n = Math.max(...wr.map(c => c.reduce((a, l) => a + l.length, 0)), 1); if (n <= n0 || pass === 2) break; lh = Math.min(19, (S - 190) / n); fs = Math.min(12, lh * .68); }   // more lines: a little tighter so the column still fits
     [['A', tr.A], ['B', tr.B || []]].forEach(([side, list], ci) => {
       if (!list.length) return;
@@ -494,7 +495,7 @@ for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ttm(new THREE.Cylin
 function lblCanvas(text) { const c = canvas(256, 64), g = c.getContext('2d'); g.fillStyle = '#eef0f3'; g.font = '600 36px "Helvetica Neue",Helvetica,Arial,sans-serif'; try { g.letterSpacing = '4px'; } catch (e) {} g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(text, 128, 44); return c; }
 const LBL_Z = 16.45;                                 // every marking printed on one baseline, at one size, just in front of its key
 function label(text, x) { const m = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), (t => new THREE.MeshStandardMaterial({map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: .45, transparent: true, depthWrite: false, roughness: .5, metalness: .2, polygonOffset: true, polygonOffsetFactor: -2}))(tex(lblCanvas(text)))); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.06, LBL_Z); TT.add(m); return m; }
-function hitBox(w, h, d, x, y, z, kind) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({transparent: true, opacity: 0, depthWrite: false})); m.position.set(x, y, z); m.userData.kind = kind; TT.add(m); return m; }
+function hitBox(w, h, d, x, y, z, kind) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({transparent: true, opacity: 0, depthWrite: false})); m.position.set(x, y, z); m.userData.kind = kind; m.visible = false; TT.add(m); return m; }   // never drawn, not even by the contact shadow pass; taps still find it, since the raycaster ignores visibility
 // start/stop: a wide key sunk in a recess, with real travel
 // controls like Leo's deck: a speed knob (OFF / 33 / 45, tap to start or stop) and a volume knob, right of the arm
 const knobBlack = new THREE.MeshPhysicalMaterial({color: '#0b0b0d', roughness: .3, metalness: .5, clearcoat: .8, clearcoatRoughness: .2});
@@ -574,7 +575,7 @@ platter.material = new THREE.MeshPhysicalMaterial({color: '#0d0d0f', roughness: 
 { const blackArm = new THREE.MeshPhysicalMaterial({color: '#101012', roughness: .4, metalness: .35, clearcoat: .35, clearcoatRoughness: .3});
   for (const m of [tube, gimbal, yoke, stub, base, cw]) m.material = blackArm; }
 const armHit = new THREE.Mesh(new THREE.BoxGeometry(L, 5, 6), new THREE.MeshBasicMaterial({transparent: true, opacity: 0, depthWrite: false})); armHit.position.set(-L / 2, 3, 0); armLift.add(armHit);
-armHit.userData.kind = 'arm';
+armHit.userData.kind = 'arm'; armHit.visible = false;   // a tap area only, see hitBox
 
 // a pair of walnut bookshelf speakers either side of the deck, black cloth grilles, like Leo's own setup
 { const cab = new THREE.MeshPhysicalMaterial({map: woodTex('#6a3f25', 'rgba(20,8,2,', [1, 1], false), roughness: .45, clearcoat: .25, clearcoatRoughness: .25, envMap: scene.environment, envMapIntensity: .3});
@@ -734,7 +735,7 @@ function restack(ms = 0, moving = null) {
 }
 let lastCorners = null;
 restack();
-const snugEnd = () => { rightEnd.position.x = Math.max(...lastCorners.map(p => p[0])) + .75; };   // snug against the foot of the last record
+const snugEnd = () => { rightEnd.position.x = (lastCorners ? Math.max(...lastCorners.map(p => p[0])) : SHX - W_IN / 2 + 1.4) + .75; };   // snug against the foot of the last record; on an empty shelf the two bookends stand together
 snugEnd();
 function setFavorites(ids) {
   if (!Array.isArray(ids) || ids.length !== 2 || ids[0] === ids[1] || !ids.every(id => R.some(r => r.id === id))) return false;
@@ -814,8 +815,8 @@ function tw(ms, fn, ease = io) { return new Promise(res => tweens.push({t0: perf
 const lerp = THREE.MathUtils.lerp;
 const wait = ms => new Promise(res => setTimeout(res, ms * M));
 async function setView(name, ms) {
-  const from = {...cs}, to = VIEWS[name](), y0 = yaw, p0 = pitch, z0 = zf, tok = ++viewTok; viewName = name; camTween = true;
-  await tw(ms, p => { if (tok !== viewTok) return; for (const k in to) cs[k] = lerp(from[k], to[k], p); yaw = lerp(y0, 0, p); pitch = lerp(p0, 0, p); zf = lerp(z0, 1, p); tYaw = tPitch = 0; tZf = 1; });
+  const from = {...cs}, y0 = yaw, p0 = pitch, z0 = zf, tok = ++viewTok; viewName = name; camTween = true;
+  await tw(ms, p => { if (tok !== viewTok) return; const to = VIEWS[name](); for (const k in to) cs[k] = lerp(from[k], to[k], p); yaw = lerp(y0, 0, p); pitch = lerp(p0, 0, p); zf = lerp(z0, 1, p); tYaw = tPitch = 0; tZf = 1; });
   if (tok !== viewTok) return; camTween = false; cs = VIEWS[name]();
 }
 
@@ -935,8 +936,8 @@ async function slideOut(r) {
     const p0 = r.mesh.position.clone(), rx0 = r.mesh.rotation.x; r.out = true;
     const front = R.find(o => o !== r && o.face && !o.out && o.face.z > r.face.z && Math.abs(o.face.x - r.face.x) < r.size);
     const v = setView('sleeve', front ? 2300 : 1500);
-    if (front) { const y1 = p0.y + front.size + 1; await tw(800, p => { r.mesh.position.y = lerp(p0.y, y1, p); r.mesh.rotation.x = lerp(rx0, 0, p); }); p0.y = y1; }   // straight up, clear of the one in front
-    await Promise.all([tw(1500, p => { r.mesh.position.set(lerp(p0.x, sleeveV.x, p), lerp(p0.y, sleeveV.y, p) + (front ? 0 : Math.sin(p * Math.PI) * 4), lerp(p0.z, sleeveV.z, p)); r.mesh.rotation.x = lerp(front ? 0 : rx0, 0, p); }), v]);
+    if (front) { const d = front.size + 1; await tw(800, p => { r.mesh.position.set(p0.x, p0.y + d * p * Math.cos(rx0), p0.z + d * p * Math.sin(rx0)); }); p0.copy(r.mesh.position); }   // up along its own lean, so it never cuts through the one in front
+    await Promise.all([tw(1500, p => { r.mesh.position.set(lerp(p0.x, sleeveV.x, p), lerp(p0.y, sleeveV.y, p) + (front ? 0 : Math.sin(p * Math.PI) * 4), lerp(p0.z, sleeveV.z, p)); r.mesh.rotation.x = lerp(rx0, 0, p); }), v]);
     return;
   }
   const z0 = r.mesh.position.z;
@@ -952,10 +953,10 @@ async function slideIn(r) {
   if (r.face) {
     const p0 = r.mesh.position.clone(), rx0 = r.mesh.rotation.x, ry0 = r.mesh.rotation.y, h = faceHome(r); r.out = false;
     const front = R.find(o => o !== r && o.face && !o.out && o.face.z > r.face.z && Math.abs(o.face.x - r.face.x) < r.size);
-    if (front) {                                   // come in above the one in front, then drop straight down behind it
-      const y1 = h.pos.y + front.size + 1;
-      await tw(1500, p => { r.mesh.position.set(lerp(p0.x, h.pos.x, p), lerp(p0.y, y1, p), lerp(p0.z, h.pos.z, p)); r.mesh.rotation.y = lerp(ry0, -Math.PI / 2, p); r.mesh.rotation.x = lerp(rx0, 0, p); });
-      await tw(800, p => { r.mesh.position.y = lerp(y1, h.pos.y, p); r.mesh.rotation.x = lerp(0, h.rx, p); });
+    if (front) {                                   // come in above the one in front, then slide down behind it along its own lean
+      const d = front.size + 1, a = h.pos.clone().add(new THREE.Vector3(0, d * Math.cos(h.rx), d * Math.sin(h.rx)));
+      await tw(1500, p => { r.mesh.position.lerpVectors(p0, a, p); r.mesh.rotation.y = lerp(ry0, -Math.PI / 2, p); r.mesh.rotation.x = lerp(rx0, h.rx, p); });
+      await tw(800, p => { r.mesh.position.lerpVectors(a, h.pos, p); });
       return;
     }
     await tw(1600, p => { r.mesh.position.set(lerp(p0.x, h.pos.x, p), lerp(p0.y, h.pos.y, p) + Math.sin(p * Math.PI) * 4, lerp(p0.z, h.pos.z, p)); r.mesh.rotation.x = lerp(rx0, h.rx, p); r.mesh.rotation.y = lerp(ry0, -Math.PI / 2, p); });
@@ -974,11 +975,12 @@ const UPRIGHT = Math.PI / 2;                        // disc spin angle at which 
 const outV = () => new THREE.Vector3(OUT_X, sleeveV.y, sleeveV.z);
 const midV = () => new THREE.Vector3(22, 58, 58);
 const holdV = () => new THREE.Vector3(OUT_X + 4, sleeveV.y + 18, sleeveV.z - 46);   // up and well back, above the easel and behind the sleeve's whole path
-const mid2V = () => new THREE.Vector3(4, 98, 48);   // arcs up and over the easel, never through the sleeve on it
+const mid2V = () => new THREE.Vector3(4, 98, cur && cur.side ? 56 : 48);   // arcs up and over the easel, never through the sleeve on it; side B turns the other way, so it swings a little wider of the open lid
 const TWO = Math.PI * 2;
 // the record sits on the platter, so both share one angle
 let discOff = UPRIGHT;                              // fixed offset between platter angle and the disc on it
 const sgn = () => (cur && cur.side ? -1 : 1);
+let onMat = false;                                   // during a flip: the disc is on the mat and turns with it
 function seat() { discM.rotation.y = discOff + sgn() * ang; }
 
 async function pull(r) {
@@ -991,6 +993,7 @@ async function pull(r) {
 async function takeOut() {
   if (busy || phase !== 'sleeve') return; busy = true; ui(); const r = cur;
   // slide the disc straight out of the open edge, in the sleeve's own plane, until it is fully clear
+  openLid(true);                                    // up before the sleeve reaches the easel, so it never swings through it
   await Promise.all([tw(1000, p => { discG.position.x = OUT_X * p; }), setView('sleeveOut', 1000)]);
   // the disc steps up and back out of the way while the sleeve goes to the easel; the camera holds still
   const a = discG.position.clone(), h = holdV(), c = aboveP(), rx1 = flatRx(r);
@@ -998,7 +1001,6 @@ async function takeOut() {
   // only then does the camera move down to the deck, with the disc travelling ahead of it
   await Promise.all([
     setView('close', 1900),
-    openLid(true),
     tw(1900, p => { discPose(bez(h, mid2V(), c, p), lerp(Math.PI / 2, rx1, p)); })
   ]);
   await tw(1050, p => { discPose(new THREE.Vector3(c.x, lerp(c.y, DISC_REST_Y, p), c.z), rx1); }, t => io(t));
@@ -1015,7 +1017,7 @@ async function moveArm(t1, up1) {
   // Spotify takes a moment to answer, so the music is asked for as the needle starts down and is heard as it touches the record
   if (up1 === ARM_DOWN && motorOn && cur && !playing && !early) { early = true; sync(); }
   await tw(up1 === ARM_DOWN ? 1700 : 900, p => { armUp = lerp(UP_LIFT, up1, p); applyArm(); }, t => 1 - Math.pow(1 - t, 2.2));
-  if (early) { early = false; if (phase !== 'ready' && phase !== 'loaded') sync(); }
+  if (early) { early = false; if (phase !== 'ready' && phase !== 'loaded' && phase !== 'flip') sync(); }   // after a flip the caller settles it; stopping here made the side start twice
 }
 let early = false;
 function cueLever(up) { const a0 = leverP.rotation.x, a1 = up ? .15 : .95; tw(300, p => { leverP.rotation.x = lerp(a0, a1, p); }); }
@@ -1048,10 +1050,11 @@ function backRowAt(r, uv) { if (!uv || !r.backRows) return null; const u = uv.x,
 async function playTrack(r, row) {
   if (busy) return; const tr = TRACKS[r.id]; if (!tr) return;
   const sideList = s => (s ? tr.B : tr.A) || [], sum = (l, n) => l.slice(0, n).reduce((a, t) => a + t[1], 0);
-  if (row.side !== r.side) { await flipSide(); }
-  const list = sideList(r.side), before = sum(list, row.k), total = sum(list, list.length) || 1;
-  const idx = (r.side ? tr.A.length : 0) + row.k, al = r.al && r.al.tracks && r.al.tracks.length > idx ? r.al : null;
-  r.ms = al ? al.tracks.slice(0, idx).reduce((a, t) => a + t.ms, 0) : sideStart(r) + before / total * (sideEnd(r) - sideStart(r)); pickedAt = performance.now();   // the start of that song in Spotify's album time
+  const other = row.side !== r.side, A = alOf(r), s0 = row.side ? A.split : 0, s1 = row.side ? A.total : A.split;
+  const list = sideList(row.side), before = sum(list, row.k), total = sum(list, list.length) || 1;
+  const idx = (row.side ? tr.A.length : 0) + row.k, al = r.al && r.al.tracks && r.al.tracks.length > idx ? r.al : null;
+  r.ms = al ? al.tracks.slice(0, idx).reduce((a, t) => a + t.ms, 0) : s0 + before / total * (s1 - s0); pickedAt = performance.now();   // the start of that song in Spotify's album time
+  if (other) { await flipSide(true); return; }     // turned over, the needle goes straight down on that song
   busy = true; cueUp = true; sync(); cueUp = false; motorOn = true; phase = 'ready'; cueUp = true; sync(); cueUp = false;
   await moveArm(armPlay(r), ARM_DOWN); busy = false; sync(); seekMusic(r);
 }
@@ -1098,7 +1101,10 @@ function startTap() {
   if (phase !== 'loaded' && phase !== 'ready') return;
   motorOn = !motorOn; sync();
 }
-function knobTo() { const a = Math.round(rpm) === 45 ? -.8 : .8; const a0 = speedKnob.rotation.y; tw(260, p => { speedKnob.rotation.y = lerp(a0, -a, p); }, out); }
+let turnMark = null;                                 // turns the baked copy of the speed knob's pointer, once the bake is in
+const knobAngle = () => Math.round(rpm) === 45 ? .8 : -.8, setKnob = a => { speedKnob.rotation.y = a; if (turnMark) turnMark(a); };
+setKnob(knobAngle());                                // placed, not turned, at start: the bake check compares the knob with where it was baked
+function knobTo() { const a0 = speedKnob.rotation.y, a1 = knobAngle(); if (a0 !== a1) tw(260, p => { setKnob(lerp(a0, a1, p)); }, out); }
 function showSpeed() { knobTo(); for (const k of ['33', '45']) { const on = sp33() === k, o = spd[k]; o.lamp.material.emissiveIntensity = on ? 2.4 : 0; const y = on ? 7.08 : 7.2; tw(160, p => { o.key.position.y = lerp(o.key.position.y, y, p); }); } }
 function speedTap(k) {
   if (phase !== 'loaded' && phase !== 'ready') return;
@@ -1115,22 +1121,23 @@ async function playToggle() {
 async function settle() {
   motorOn = false; sync();
   // coast down naturally from its current speed; no realignment
-  const a0 = ang, coast = spinV * .45; spinV = 0;
+  const a0 = ang, coast = spinV * .3; spinV = 0;   // the ease below starts at three times its average speed, so this keeps the speed it had
   await tw(900, p => { ang = a0 - coast * p; seat(); }, out);
 }
 async function flipSide(keep) {
-  if (busy) return; busy = true; const r = cur; phase = 'flip'; cueUp = true; sync(); cueUp = false;
+  if (busy) return; busy = true; const r = cur; phase = 'flip'; onMat = true; cueUp = true; sync(); cueUp = false;
   await moveArm(ARM_REST, UP_REST);
-  await settle();
+  await settle(); onMat = false;
   const c = discG.position.clone(), rx0 = flatRx(r), up = c.clone().setY(c.y + 16);
-  await tw(700, p => discPose(new THREE.Vector3(c.x, lerp(c.y, up.y, p), c.z), rx0), out);
+  await tw(700, p => discPose(new THREE.Vector3(c.x, lerp(c.y, up.y, p), c.z), rx0));
   await tw(1100, p => discPose(new THREE.Vector3(c.x, up.y + Math.sin(p * Math.PI) * 4, c.z + Math.sin(p * Math.PI) * 6), rx0 + Math.PI * p), io);
-  const rotNow = discM.rotation.y; r.side ^= 1; if (!keep || r.ms < sideStart(r) || r.ms >= sideEnd(r)) r.ms = sideStart(r);   // a skip keeps its place on the new side discOff = rotNow - sgn() * ang;
+  const rotNow = discM.rotation.y; r.side ^= 1; if (!keep || r.ms < sideStart(r) || r.ms >= sideEnd(r)) r.ms = sideStart(r);   // a skip keeps its place on the new side
+  discOff = rotNow - sgn() * ang;                   // the label comes down at the angle it was turned over at
   await tw(950, p => discPose(new THREE.Vector3(c.x, lerp(up.y, c.y, p), c.z), flatRx(r)), t => io(t));
-  seat();
+  seat(); onMat = true;
   motorOn = true; sync();
   await moveArm(armPlay(r), ARM_DOWN);
-  phase = 'ready'; busy = false; sync();
+  phase = 'ready'; onMat = false; busy = false; sync();
 }
 async function putBack(silent) {
   if (busy && !silent) return; busy = true; const r = cur;
@@ -1139,12 +1146,11 @@ async function putBack(silent) {
     if (wasReady || armTheta !== ARM_REST) await moveArm(ARM_REST, UP_REST);
     phase = 'loaded'; await settle();
     const c = discG.position.clone(), top = aboveP(), rx0 = flatRx(r);
-    await tw(800, p => discPose(new THREE.Vector3(c.x, lerp(c.y, top.y, p), c.z), rx0), out);
-    openLid(false);
+    await tw(800, p => discPose(new THREE.Vector3(c.x, lerp(c.y, top.y, p), c.z), rx0));
     // the camera rises with the disc to a spot clear of everything, then the sleeve comes over, then the disc goes in by the right edge
     await Promise.all([setView('sleeveOut', 1900), tw(1900, p => discPose(bez(top, mid2V(), holdV(), p), lerp(rx0, Math.PI / 2, p)))]);
-    await fromEasel(r, 1500);
-    { const h = discG.position.clone(); await tw(700, p => discPose(h.lerp(outV(), p), Math.PI / 2)); }
+    wait(600).then(() => openLid(false)); await fromEasel(r, 1500);   // the lid closes once the sleeve has left the easel, so it never swings through it
+    { const h = discG.position.clone(); await tw(700, p => discPose(h.clone().lerp(outV(), p), Math.PI / 2)); }
     await Promise.all([tw(1000, p => { discG.position.x = OUT_X * (1 - p); }), setView('sleeve', 1000)]);
     discG.visible = false;
   } else if (phase === 'sleeve') { discG.visible = false; }
@@ -1265,12 +1271,13 @@ cvs.addEventListener('pointerup', e => {
 
 
 $('sp').onclick = e => { e.preventDefault(); sp.signIn(); };
-addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (phase !== 'shelf') putBack(); else if (zoomHalf !== null) zoomOut(); });
+const menuOpen = () => { const m = document.getElementById('menu'); return !!m && !m.hidden; };
+addEventListener('keydown', e => { if (e.key !== 'Escape' || menuOpen()) return; if (phase !== 'shelf') putBack(); else if (zoomHalf !== null) zoomOut(); });
 // keyboard: the arrow keys move along the shelf, Enter or Space takes the record out, then the disc, then drops or lifts the needle;
 // 1 and 2 take down the left and right face-out favorites; Escape (above) steps back
 addEventListener('keydown', e => {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !document.body.classList.contains('ready')) return;
-  const menu = document.getElementById('menu'); if (menu && !menu.hidden) return;
+  if (menuOpen()) return;
   if (e.target && e.target.closest && e.target.closest('input, select, textarea, button, a')) return;
   const k = e.key;
   if (k === 'ArrowLeft' || k === 'ArrowRight') {
@@ -1321,7 +1328,7 @@ function frame(now) {
   if (!camTween) { yaw += (tYaw - yaw) * Math.min(1, dt * 8); pitch += (tPitch - pitch) * Math.min(1, dt * 8); if (!down && Math.abs(tYaw) + Math.abs(tPitch) > 0 && phase === 'shelf' && false) {} }
   if (!camTween) zf += (tZf - zf) * Math.min(1, dt * 8);
   const w = rpm * Math.PI / 30; spinV += ((motorOn ? w : 0) - spinV) * Math.min(1, dt * (motorOn ? 1.6 : 1.1));
-  if (spinV > 1e-3) { ang -= spinV * dt; if (phase === 'loaded' || phase === 'ready') seat(); }
+  if (spinV > 1e-3) { ang -= spinV * dt; if (phase === 'loaded' || phase === 'ready' || onMat) seat(); }
   platter.rotation.y = mat.rotation.y = ang;
   if (playing && cur) cur.ms += realDt * 1000;
   if (cur && phase === 'ready' && sp.signedIn() && now - lastPoll > (playing ? 2500 : 4000)) { lastPoll = now; poll(cur); }
@@ -1667,11 +1674,13 @@ if (/[?&]bake=export/.test(location.search)) {
 
 const BUILD_ID = '6c4d21a7';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
+// a file that fails on a weak connection is asked for again (after half a second, then two) before the room gives up on its baked light
+const again = async (f, waits = [500, 2000]) => { for (;;) { try { return await f(); } catch (e) { if (!waits.length) throw e; await new Promise(r => setTimeout(r, waits.shift())); } } };
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
   const base = import.meta.env.BASE_URL + 'bake/';
   try {
-    const info = await (await fetch(base + 'bake.json?b=' + BUILD_ID, {cache: 'no-cache'})).json(), v = '?v=' + info.fingerprint + (info.rev ? '.' + info.rev : '');   // versioned: a bake kept from an older visit is never used
+    const info = await again(async () => (await fetch(base + 'bake.json?b=' + BUILD_ID, {cache: 'no-cache'})).json()), v = '?v=' + info.fingerprint + (info.rev ? '.' + info.rev : '');   // versioned: a bake kept from an older visit is never used
     const BR = await import('./bake-runtime.js');
     scene.updateMatrixWorld(true);
     const all = BR.roomMeshes(scene, R);
@@ -1684,8 +1693,8 @@ window.__rrBakeReady = (async () => {
       console.warn('baked light skipped: the room changed since the bake'); window.__rrBakeState = 'live (bake mismatch ' + (bad.length ? 'moved ' + bad.slice(0, 3).map(name).join(' ') : unsafe.length ? 'not fixed ' + unsafe.slice(0, 3).map(name).join(' ') : info.fingerprint + ' vs ' + BR.fingerprint(all, info.static)) + ')'; return; }
     const [{GLTFLoader}, gl] = await Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), null]);
     const tl = new THREE.TextureLoader(), maps = {};
-    const lm = n => maps[n] || (maps[n] = tl.loadAsync(base + 'lm-' + n + '.png' + v).then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.channel = 1; t.anisotropy = 4; renderer.initTexture(t); return t; }));
-    const [g, first] = await Promise.all([new GLTFLoader().loadAsync(base + 'room.glb' + v), lm(lightName)]);
+    const lm = n => maps[n] || (maps[n] = again(() => tl.loadAsync(base + 'lm-' + n + '.png' + v)).then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.channel = 1; t.anisotropy = 4; renderer.initTexture(t); return t; }));
+    const [g, first] = await Promise.all([again(() => new GLTFLoader().loadAsync(base + 'room.glb' + v)), lm(lightName)]);
     const src = BR.keyMaterials(all, info.static), mats = [], root = new THREE.Group(); root.name = 'baked';
     g.scene.updateMatrixWorld(true);
     g.scene.traverse(o => {
@@ -1699,6 +1708,10 @@ window.__rrBakeReady = (async () => {
       const mesh = new THREE.Mesh(o.geometry, m); mesh.applyMatrix4(o.matrixWorld); mesh.name = 'baked-' + key; mesh.matrixAutoUpdate = false; mesh.updateMatrix(); root.add(mesh);
     });
     if (!mats.length) return;
+    { const mk = speedKnob.children[3], c = mk.getWorldPosition(new THREE.Vector3()), k = speedKnob.getWorldPosition(new THREE.Vector3()), a0 = speedKnob.rotation.y, found = [];   // the pointer on the speed knob is baked too: its few corners turn with the knob
+      const near = new THREE.Matrix4().copy(mk.matrixWorld).invert(), q = new THREE.Vector3();
+      root.traverse(o => { const P = o.isMesh && o.geometry.attributes.position; if (!P) return; for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); if (q.distanceTo(c) > .6) continue; const w = q.clone(); q.applyMatrix4(near); if (Math.abs(q.x) < .07 && Math.abs(q.y) < .035 && Math.abs(q.z) < .385) found.push([o, P, i, w, new THREE.Matrix4().copy(o.matrixWorld).invert()]); } });
+      turnMark = a => { for (const [, P, i, w, inv] of found) { q.copy(w).sub(k).applyAxisAngle(Y_AX, a - a0).add(k).applyMatrix4(inv); P.setXYZ(i, q.x, q.y, q.z); const B = P.data || P, n = P.data ? P.data.stride : 3; B.addUpdateRange(i * n + (P.offset || 0), 3); P.needsUpdate = true; } }; }   // only those corners are sent to the graphics chip
     for (const i of info.static) all[i].visible = false;   // still there for taps (the raycaster ignores visibility)
     scene.add(root);
     SHADOWS = false; renderer.shadowMap.enabled = false; gtao.enabled = false;

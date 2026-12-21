@@ -43,7 +43,7 @@ export async function pasteFromSafari() {
 
 async function tokenRequest(params) {
   const r = await fetch('https://accounts.spotify.com/api/token', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams({client_id: CLIENT_ID, ...params})});
-  if (!r.ok) { let d = ''; try { d = (await r.json()).error_description || ''; } catch (e) {} throw new Error('token ' + r.status + (d ? ': ' + d : '')); }
+  if (!r.ok) { let d = ''; try { d = (await r.json()).error_description || ''; } catch (e) {} throw Object.assign(new Error('token ' + r.status + (d ? ': ' + d : '')), {status: r.status}); }
   const j = await r.json();
   tok = {access: j.access_token, refresh: j.refresh_token || (tok && tok.refresh), exp: Date.now() + (j.expires_in - 60) * 1000, scope: j.scope || (tok && tok.scope) || ''};
   store.set('sp-token', tok); return tok.access;
@@ -67,8 +67,12 @@ export async function handleRedirect() {
 async function accessToken() {
   if (!signedIn()) return null;
   if (Date.now() < tok.exp) return tok.access;
-  try { return await tokenRequest({grant_type: 'refresh_token', refresh_token: tok.refresh}); } catch (e) { signOut(); return null; }
+  // one renewal at a time: Spotify replaces the refresh token each time, so two at once would make the second look signed out
+  renewing = renewing || tokenRequest({grant_type: 'refresh_token', refresh_token: tok.refresh}).finally(() => { renewing = null; });
+  // only Spotify's own no ends the sign-in; no connection, or trouble on Spotify's side, keeps it for the next try
+  try { return await renewing; } catch (e) { if (e.status === 400 || e.status === 401) { signOut(); return null; } throw e; }
 }
+let renewing = null;
 async function api(path, opts = {}) {
   const t = await accessToken(); if (!t) throw new Error('signed out');
   const r = await fetch(API + path, {...opts, headers: {Authorization: 'Bearer ' + t, 'Content-Type': 'application/json', ...(opts.headers || {})}});
@@ -160,7 +164,7 @@ function loadSdk() {
   sdkLoading = new Promise(res => {
     let done = false; const fin = v => { if (!done) { done = true; res(v); } };
     window.onSpotifyWebPlaybackSDKReady = () => {
-      const p = new window.Spotify.Player({name: 'Record Room', getOAuthToken: cb => accessToken().then(cb), volume: .85});
+      const p = new window.Spotify.Player({name: 'Record Room', getOAuthToken: cb => accessToken().then(cb).catch(() => {}), volume: .85});
       p.addListener('ready', ({device_id}) => { sdkPlayer = p; sdkDevice = device_id; fin(device_id); });
       p.addListener('not_ready', () => { sdkDevice = null; });
       p.addListener('player_state_changed', st => { sdkState = st ? {at: performance.now(), st} : null; });
