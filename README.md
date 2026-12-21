@@ -1,5 +1,7 @@
 # Record Room
 
+![Record Room: a shelf of records above a turntable, two speakers and a plant](docs/screenshot.jpg)
+
 A 3D record player for Leo's vinyl collection. Twenty-eight records lean on one shelf. Tap a spine and the sleeve slides out, tap the sleeve and the disc slides free and floats to the turntable, then tap the tone arm to drop the needle. With Spotify connected, the album plays from Spotify, one side at a time like a real record; pausing with the needle down remembers the exact spot.
 
 Live site: https://leosilver6.github.io/record-room/
