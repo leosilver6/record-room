@@ -1504,6 +1504,57 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
           const lift = (CLEAR - minD) * (1 - THREE.MathUtils.smoothstep(out, 0, RAMP));
           for (let k = 0; k < ring; k++) P.setXYZ(r0 + k, P.getX(r0 + k) + cd.n.x * lift, P.getY(r0 + k) + cd.n.y * lift, P.getZ(r0 + k) + cd.n.z * lift); } }
       P.needsUpdate = true; } }
+  { scene.updateMatrixWorld(true);
+    const vb = new THREE.Box3(); for (const g of stemG) { g.computeBoundingBox(); vb.union(g.boundingBox); } for (const m of leafM) vb.expandByPoint(new THREE.Vector3().setFromMatrixPosition(m)); vb.expandByScalar(6);
+    const OB = [], pf = window.__rrPolFront, t0 = new THREE.Vector3(), t1 = new THREE.Vector3();
+    scene.traverse(o => { if (!o.isMesh || o.isInstancedMesh || o === pf || !o.geometry || !o.geometry.attributes.position) return;
+      const mt = [].concat(o.material)[0]; if (!mt || (mt.transparent && mt.opacity < .5) || mt.transmission > 0) return;
+      const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox(); const wb = g.boundingBox.clone().applyMatrix4(o.matrixWorld); if (!wb.intersectsBox(vb)) return;
+      const sz = wb.getSize(new THREE.Vector3()); if (!/Box/.test(g.type) && Math.max(sz.x, sz.y, sz.z) > 30) return;
+      const e = o.matrixWorld, u = [0, 1, 2].map(k => new THREE.Vector3().setFromMatrixColumn(e, k)), sc = u.map(v => v.length()); u.forEach(v => v.normalize());
+      const lh = g.boundingBox.getSize(new THREE.Vector3()).multiplyScalar(.5);
+      OB.push({c: g.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(e), u, h: [lh.x * sc[0], lh.y * sc[1], lh.z * sc[2]]}); });
+    let photo = null;
+    if (pf) { pf.updateMatrixWorld(true); const q = pf.geometry.attributes.position;
+      for (let c = 0; c < q.count / 4; c++) { const v = [0, 1, 2, 3].map(k => new THREE.Vector3().fromBufferAttribute(q, c * 4 + k).applyMatrix4(pf.matrixWorld)), A = v[1].clone().sub(v[0]), C = v[2].clone().sub(v[0]), n = C.clone().cross(A).normalize();
+        const ctr = v[0].clone().addScaledVector(A, .5).addScaledVector(C, .5);
+        OB.push({c: ctr.clone().addScaledVector(n, -.045), u: [A.clone().normalize(), C.clone().normalize(), n], h: [A.length() / 2, C.length() / 2, .045]});
+        if (n.y > .9) photo = {c: v[0].clone().addScaledVector(A, 330 / 660).addScaledVector(C, 336 / 802).addScaledVector(n, 1.6), u: [A.clone().normalize(), C.clone().normalize(), n], h: [A.length() * 296 / 660, C.length() * 296 / 802, 1.6], axes: [0, 1]}; } }
+    // the push that takes point q (radius r) out of box b; a segment a-b that goes right through a thin box along one axis is moved round it instead
+    const out = (q, r, b, a0, a1) => { t0.copy(q).sub(b.c); const d = b.u.map(v => t0.dot(v)); for (let k = 0; k < 3; k++) if (Math.abs(d[k]) >= b.h[k] + r) return null;
+      let ax = -1, pen = Infinity; const skip = [false, false, false];
+      if (a0) { t0.copy(a0).sub(b.c); t1.copy(a1).sub(b.c); for (let k = 0; k < 3; k++) { const x = t0.dot(b.u[k]), y = t1.dot(b.u[k]); if (x * y < 0 && Math.abs(x) > b.h[k] && Math.abs(y) > b.h[k]) skip[k] = true; } if (skip.every(Boolean)) skip.fill(false); }
+      for (const k of (b.axes || [0, 1, 2])) { if (skip[k]) continue; const pk = b.h[k] + r - Math.abs(d[k]); if (pk < pen) { pen = pk; ax = k; } }
+      return ax < 0 ? null : b.u[ax].clone().multiplyScalar((d[ax] < 0 ? -1 : 1) * (pen + .001)); };
+    const worst = (q, r, list, a0, a1) => { let best = null; for (const b of list) { const v = out(q, r, b, a0, a1); if (v && (!best || v.lengthSq() > best.lengthSq())) best = v; } return best; };
+    const inside = (q, b) => { t0.copy(q).sub(b.c); return b.u.every((v, k) => Math.abs(t0.dot(v)) < b.h[k] - .5); };   // deep inside: the pot a vine grows from
+    // leaves first (a leaf carries the end of its stalk with it), then every stem
+    const lp = lg.attributes.position, NV = lp.count, COLS = 7, petioles = stemG.filter(g => g.parameters && g.parameters.tubularSegments === 3 && g.parameters.radialSegments === 4);
+    const LOB = photo ? OB.concat([photo]) : OB, wv = []; for (let i = 0; i < NV; i++) wv.push(new THREE.Vector3());
+    leafM.forEach((m, li) => { const T = new THREE.Vector3(), m0 = m.clone();
+      const hit = () => { for (let i = 0; i < NV; i++) wv[i].fromBufferAttribute(lp, i).applyMatrix4(m);
+        let best = null; const take = v => { if (v && (!best || v.lengthSq() > best.lengthSq())) best = v; };
+        for (let i = 0; i < NV; i++) { take(worst(wv[i], .03, LOB));
+          for (const j of [i + 1, i + COLS]) { if (j >= NV || (j === i + 1 && (i + 1) % COLS === 0)) continue; for (const f of [.25, .5, .75]) take(worst(t1.copy(wv[i]).lerp(wv[j], f).clone(), .03, LOB, wv[i], wv[j])); } }
+        return best; };
+      let best = null;
+      for (let it = 0; it < 8; it++) { best = hit(); if (!best) break; m.setPosition(new THREE.Vector3().setFromMatrixPosition(m).add(best)); T.add(best); }
+      if (best) {   // caught between two surfaces (a drawer reveal): step it straight out toward the room instead
+        m.copy(m0); T.set(0, 0, 0); const step = V(0, .25, 1).normalize().multiplyScalar(.1);
+        for (let it = 0; it < 60 && hit(); it++) { m.setPosition(new THREE.Vector3().setFromMatrixPosition(m).add(step)); T.add(step); } }
+      const pg = petioles[li]; if (pg && T.lengthSq() > 0) { const P = pg.attributes.position, ring = 5, nr = P.count / ring; for (let r0 = 0; r0 < nr; r0++) for (let k = 0; k < ring; k++) { const i = r0 * ring + k; P.setXYZ(i, P.getX(i) + T.x * r0 / (nr - 1), P.getY(i) + T.y * r0 / (nr - 1), P.getZ(i) + T.z * r0 / (nr - 1)); } P.needsUpdate = true; } });
+    for (const g of stemG) { const P = g.attributes.position, ring = (g.parameters && g.parameters.radialSegments || 0) + 1; if (ring < 2) continue;
+      const rad = (g.parameters.radius || .1) + .03, nr = P.count / ring, C = [];
+      const centers = () => { C.length = 0; for (let r0 = 0; r0 < nr; r0++) { const c = new THREE.Vector3(); for (let k = 0; k < ring; k++) c.add(t0.fromBufferAttribute(P, r0 * ring + k)); C.push(c.multiplyScalar(1 / ring)); } };
+      centers(); const main = g.parameters.tubularSegments > 3, list = main ? OB.filter(b => !inside(C[0], b)) : OB, rooted = list.length < OB.length;   // a vine that grows from the pot keeps its start there
+      for (let it = 0; it < 10; it++) { const push = C.map(c => worst(c, rad, list)); let any = false;
+        for (let i = 0; i + 1 < nr; i++) for (const f of [.2, .4, .6, .8]) { const v = worst(C[i].clone().lerp(C[i + 1], f), rad, list, C[i], C[i + 1]); if (!v) continue;
+          for (const j of [i, i + 1]) if (!push[j] || push[j].lengthSq() < v.lengthSq()) push[j] = v; }
+        const sm = C.map((c, i) => { let best = null; for (let j = Math.max(0, i - 3); j <= Math.min(nr - 1, i + 3); j++) if (push[j]) { const v = push[j].clone().multiplyScalar(1 - Math.abs(i - j) / 4); if (!best || v.lengthSq() > best.lengthSq()) best = v; } return best; });
+        if (rooted) sm[0] = null;   // the first ring stays in the pot
+        for (let i = 0; i < nr; i++) if (sm[i]) { any = true; for (let k = 0; k < ring; k++) { const q = i * ring + k; P.setXYZ(q, P.getX(q) + sm[i].x, P.getY(q) + sm[i].y, P.getZ(q) + sm[i].z); } }
+        if (!any) break; P.needsUpdate = true; centers(); }
+    } }
   { const sg = mergeGeometries(stemG.map(g => g.deleteAttribute('uv') && g)); DECOR.add(new THREE.Mesh(sg, new THREE.MeshStandardMaterial({color: '#557a2e', roughness: .6}))); }
   for (const v of [0, 1]) { const ids = leafM.map((m, i) => i).filter(i => leafV[i] === v); if (!ids.length) continue;
     const leaves = new THREE.InstancedMesh(lg, new THREE.MeshPhysicalMaterial({map: ARTS[v][0], bumpMap: ARTS[v][1], bumpScale: 1.6, alphaTest: .5, side: THREE.DoubleSide, roughness: .5, clearcoat: .3, clearcoatRoughness: .45}), ids.length);
@@ -1572,7 +1623,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = '6b2669c4';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = '6b28b509';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 window.__rrBakeReady = (async () => {
   if (/[?&](bake=|shadows=live)/.test(location.search)) { window.__rrBakeState = 'live'; return; }
