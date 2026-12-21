@@ -2,6 +2,7 @@
 // (remove a record, add one through Spotify search), and the Polaroid photos.
 import * as sp from './spotify.js';
 import {loadEdits, saveEdits, buildRecords, SIZES, favorites, saveFavorites} from './collection.js';
+import {DEBUG} from './debug.js';
 
 const $ = (tag, attrs = {}, ...kids) => { const el = document.createElement(tag); for (const k in attrs) { if (k === 'on') for (const ev in attrs.on) el.addEventListener(ev, attrs.on[ev]); else if (k === 'class') el.className = attrs[k]; else el.setAttribute(k, attrs[k]); } for (const c of kids) el.append(c); return el; };
 export const awakeOn = () => localStorage.getItem('rr-awake') !== 'off';
@@ -59,7 +60,7 @@ export function initMenu() {
       $('i', {style: 'background:' + (SW[l.id] || '#888')}), l.id === 'auto' ? 'Automatic' : l.name))) : '';
     return $('div', {}, lights ? group('Lighting', lights, now === 'auto' ? $('p', {class: 'note'}, 'Follows the time of day: daylight from 7 AM, afternoon sun from 1 PM, the evening lamp from 5:30 PM.') : '') : '',
       group('Screen', row($('span', {}, 'Keep the screen on while playing'), sw('awk', awakeOn(), on => localStorage.setItem('rr-awake', on ? 'on' : 'off'))),
-        row($('span', {}, 'Show frame rate'), sw('fpsm', localStorage.getItem('rr-fps') === 'on', on => localStorage.setItem('rr-fps', on ? 'on' : 'off')))));
+        DEBUG ? row($('span', {}, 'Show frame rate'), sw('fpsm', localStorage.getItem('rr-fps') === 'on', on => localStorage.setItem('rr-fps', on ? 'on' : 'off'))) : ''));
   }
   const coverEl = r => { const box = $('span', {class: 'cv'}, $('em', {}, r.t)), im = new Image(); im.alt = ''; im.onload = () => box.append(im);
     im.onerror = () => { const al = sp.cachedAlbum(r.id); if (al && al.image && im.src !== al.image) im.src = al.image; }; im.src = import.meta.env.BASE_URL + 'covers/' + r.id + '.jpg'; return box; };
