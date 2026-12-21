@@ -61,8 +61,7 @@ The room's soft light and shadows are baked ahead of time into `public/bake/` (o
 1. `npm run build`, then `npx vite preview --port 4173`.
 2. `node tools/bake/export.cjs <out dir>` saves the room and lighting presets (it opens the app with `?bake=export`).
 3. `python tools/bake/bake_room.py <room.glb> <meta.json> <out dir>` bakes the lightmaps in Blender (`pip install bpy`).
-4. `python tools/bake/webp.py <out dir>` turns the lightmaps into small WebP files (about 80 KB each instead of 1.5 MB; needs `pip install pillow`).
-5. Copy `room.glb`, `bake.json` and the `lm-*.webp` files into `public/bake/`.
+4. Copy the results into `public/bake/`.
 
 Every pull request and every deploy runs `tools/bake/check.cjs`, which fails if the built app falls back to live shadows.
 
