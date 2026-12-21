@@ -37,13 +37,26 @@ def atrous(a,mask,lab):
                 k=g*(np.roll(lab,s,(0,1))==lab)*mask*np.exp(-((np.roll(L,s,(0,1))-L)/sig)**2)
                 ac+=np.roll(a,s,(0,1))*k[...,None]; w+=k
         a=np.where(mask[...,None],ac/np.maximum(w,1e-6)[...,None],a)
+    # the outermost texels of a piece are only partly covered, so their light is patchy (beads along thin edges): even them out along the rim
+    rim=mask.copy()
+    for s in ((1,0),(-1,0),(0,1),(0,-1)): rim&=(np.roll(lab,s,(0,1))==lab)
+    rim=mask&~rim; y,x=np.nonzero(rim); lr=np.where(rim,lab,-1)
+    for step in (1,2,3,1,2,3,5,1,2,4):
+        ac=a[y,x].copy(); w=np.ones(len(y),np.float32)
+        for dy in (-1,0,1):
+            for dx in (-1,0,1):
+                if not (dy or dx): continue
+                yy=(y+dy*step)%S; xx=(x+dx*step)%S; k=lr[yy,xx]==lr[y,x]; ac+=a[yy,xx]*k[:,None]; w+=k
+        a[y,x]=ac/w[:,None]
     return a
 def load(n):
     global lab
     a=np.load(D+'/'+n+'.npy').astype(np.float32)[::-1]   # to image rows, top first: glTF v runs down
-    m=a.max(-1)>0
-    if lab is None: lab=ndimage.label(m)[0]
-    return atrous(a,m,lab),m
+    if lab is None: lab=ndimage.label(cov)[0]
+    return atrous(a*seen[...,None],seen,lab),seen
+# texels that sit inside another solid (the plinth's top under the plate) are black and would bleed into the thin visible edge beside them:
+# only texels that see some of the room count, and the rest are filled from their nearest neighbour below
+seen=np.load(D+'/ambient.npy').astype(np.float32)[::-1].mean(-1)>.004
 amb,m0=load('ambient')
 # old: P['lights'] tints
 TINT={'daylight':(.93,.97,1.06),'evening':(1.2,1,.8),'sun':(1.12,1,.86),'studio':(1.07,1,.92)}
