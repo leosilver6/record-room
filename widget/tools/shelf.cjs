@@ -1,0 +1,6 @@
+const L=require('./lib.cjs'),fs=require('fs');(async()=>{const [,,light,out,...ids]=process.argv;fs.mkdirSync(out,{recursive:true});const p=await L.open(1026,720,'',light);
+const info=await p.evaluate(l=>{const T=__T,R=T.R;for(const o of R){o.face=null;o.mesh.scale.x=1;o.mesh.rotation.set(0,0,o.lean||0)}T.restack();T.snugEnd();T.faceShade();T.discG.visible=false;T.film.uniforms.v.value=.1;T.renderer.toneMappingExposure*=l==='evening'?1.35:1.5;T.setArm(T.ARM_REST,T.UP_REST);
+ window.shelfCam=()=>{const cx=T.SHX-1.6;cam(cx+3,T.ROWB[0]+17,T.LEDGE_FRONT+66,cx,T.ROWB[0]+12.2,T.LEDGE_FRONT-6,20)};shelfCam();T.camera.updateMatrixWorld();T.scene.updateMatrixWorld(true);
+ return T.SHELF.map(r=>{const v=r.mesh.localToWorld(new T.THREE.Vector3(0,-r.size/2+9,r.size/2)).project(T.camera);return [r.id,+((v.x+1)/2).toFixed(4)]})},light);
+fs.writeFileSync(out+'/x.json',JSON.stringify(info));
+for(const id of ids.length?ids:info.map(x=>x[0]))p.save(await p.evaluate(id=>{const T=__T,r=T.R.find(x=>x.id===id),z=r.mesh.position.z,y=r.mesh.position.y;r.mesh.position.z=z+7;r.mesh.position.y=y+4;shelfCam();const d=shoot(.84);r.mesh.position.z=z;r.mesh.position.y=y;return d},id),out+'/'+id+'.jpg');await p.done()})()
