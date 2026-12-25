@@ -46,7 +46,9 @@ Playback needs a Spotify Premium account and a Spotify developer app (free).
 3. Under "Which API/SDKs are you planning to use?", tick **Web API** and **Web Playback SDK**. Save.
 4. Open **Settings**, copy the **Client ID**, and put it in a file named `.env` in this folder:
    `VITE_SPOTIFY_CLIENT_ID=your_client_id`. The Client ID is public; there is no client secret anywhere in this app (it signs in with PKCE). The `.env` file is committed on purpose, because the GitHub Pages build reads the Client ID from it.
-5. While the app is in development mode, open **User Management** and add the email of each Spotify account that will use it.
+5. New Spotify apps start in the Personal tier (called development mode before December 2026): the owner needs Spotify Premium, and up to five other people can use the app once their email is added under **User Management**.
+
+Since July 2026 Spotify ends every sign-in six months after it was given, so each device has to be connected again about twice a year. Record Room says so when it happens: **Connect Spotify to hear the records** shows again, and so does **Connect** in settings.
 
 Music plays right inside Record Room (Spotify's Web Playback SDK) wherever the browser allows it, phones and iPads included. If the in-page player cannot start, or if **Play music** is set to **Spotify app** in settings, Record Room plays through the Spotify app on the same device instead (Spotify Connect); open the Spotify app once first so it shows up. When music plays through the Spotify app on an iPhone or iPad and the needle is lifted, Record Room keeps the Spotify app awake with a silent track for up to 20 minutes, so the next record starts straight away.
 
@@ -67,7 +69,7 @@ The room's soft light and shadows are baked ahead of time into `public/bake/` (o
 
 Every pull request and every deploy runs `tools/bake/check.cjs`, which fails if the built app falls back to live shadows.
 
-Every pull request also runs `tools/review/check.cjs`: whole plays of four records looked at frame by frame (nothing passes through a sleeve, nothing jumps), every tap and key on five screen sizes, and the needle against a made-up Spotify. To run it here: `npx vite build -c tools/review/vite.config.js`, `npx vite preview --outDir dist-review --host 127.0.0.1 --port 4174`, then `node tools/review/check.cjs room` (or `controls phoneP`, `music sdk`).
+Every pull request also runs `tools/review/check.cjs`: whole plays of four records looked at frame by frame (nothing passes through a sleeve, nothing jumps), every tap and key on five screen sizes, the needle against a made-up Spotify, and the mishaps of real phones and tablets: a finger that iPadOS takes away, lost graphics memory, a weak connection, half an update. To run it here: `npx vite build -c tools/review/vite.config.js`, `npx vite preview --outDir dist-review --host 127.0.0.1 --port 4174`, then `node tools/review/check.cjs room` (or `controls phoneP`, `music sdk`, `mishaps touch`; the list is at the top of `check.cjs` and `mishaps.cjs`).
 
 ## Testing and debugging
 
