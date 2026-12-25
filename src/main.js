@@ -1239,8 +1239,7 @@ function edgeColor() {
     const row = Math.min(H - 1, Math.max(0, Math.round((innerHeight - rc.top) / rc.height * H) - 2)), x0 = Math.round(W * .1), w = Math.max(1, Math.round(W * .8)), buf = new Uint8Array(w * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(x0, H - 1 - row, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
     let r = 0, g = 0, b = 0; for (let i = 0; i < w; i++) { r += buf[i * 4]; g += buf[i * 4 + 1]; b += buf[i * 4 + 2]; }
-    const lin = v => 255 * Math.pow((v / w / 255 + .055) / 1.055, 2.4) * .92;   // read back here the picture is a step before the screen's colour encoding; the soft vignette darkens the edge a little
-    const c = `rgb(${Math.round(lin(r))},${Math.round(lin(g))},${Math.round(lin(b))})`;
+    const c = `rgb(${[r, g, b].map(v => Math.round(v / w * .92))})`;   // read right after the finished picture is drawn, so these are the screen's own colours; the soft vignette darkens the edge a little
     for (const el of [document.documentElement, document.body]) { el.style.transition = 'background-color .6s'; el.style.backgroundColor = c; } } catch (e) {} }
 function shelfHalfAt(e) {
   const rc = cvs.getBoundingClientRect(); ptr.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(ptr, camera);
@@ -1380,7 +1379,7 @@ function frame(now) {
   film.uniforms.t.value = (now % 10000) / 1000;
   { fpsN++; fpsMax = Math.max(fpsMax, realDt); if (now - fpsT > 1000) { const on = (() => { try { return localStorage.getItem('rr-fps') === 'on'; } catch (e) { return false; } })(), cur = document.getElementById('fps'); if (!on && cur) cur.remove(); if (on) { const el = cur || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'fps'})); el.textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · slowest ' + Math.round(fpsMax * 1000) + ' ms · ' + lastInfo.calls + ' draws · ' + renderer.getPixelRatio().toFixed(2) + 'x · ' + (window.__rrBakeState || 'live') + ' · ' + innerHeight + '/' + (outerHeight || 0) + '/' + Math.round(renderer.domElement.getBoundingClientRect().height) + (standaloneApp() ? ' app' : '') + ' · ' + BUILD_ID.slice(0, 4); } fpsN = 0; fpsMax = 0; fpsT = now; } }
   renderer.info.reset(); composer.render(); lastInfo.calls = renderer.info.render.calls; lastInfo.triangles = renderer.info.render.triangles;
-  if (edgeOn && now - edgeAt > 700) { edgeAt = now; const k = camera.matrixWorld.elements.map(v => v.toFixed(2)).join() + lightName + innerHeight; if (k !== edgeKey) { edgeKey = k; edgeDone = false; } else if (!edgeDone) { edgeDone = true; edgeColor(); } }
+  if (edgeOn && now - edgeAt > 700 && document.body.classList.contains('ready')) { edgeAt = now; const k = camera.matrixWorld.elements.map(v => v.toFixed(2)).join() + lightName + innerHeight; if (k !== edgeKey) { edgeKey = k; edgeDone = false; } else if (!edgeDone) { edgeDone = true; edgeColor(); } }
   requestAnimationFrame(frame);
 }
 applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
