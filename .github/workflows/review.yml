@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['room rum,fol', 'room abb,su1', 'controls ipadL', 'controls ipadP', 'controls phoneP', 'controls phoneL', 'controls desk', 'music connect', 'music sdk', 'mishaps touch', 'mishaps picture', 'mishaps memory']
+        part: ['room rum,fol', 'room abb,su1', 'controls ipadL', 'controls ipadP', 'controls phoneP', 'controls phoneL', 'controls desk', 'music connect', 'music sdk', 'mishaps touch', 'mishaps picture', 'mishaps memory', 'mishaps spotify']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

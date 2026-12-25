@@ -1,6 +1,9 @@
-// a small Spotify: one player with a clock, the web API over fetch, and (mode sdk) the in-page player
+// a small Spotify: one player with a clock, the web API over fetch, and (mode sdk) the in-page player.
+// S.dev is where the music is: 'd1' the Spotify app on this device, 'web', 'web2'... a player in the page (S.players lists them all).
+// S.webDead: the in-page player takes an album and never starts it. S.readyIn: how long a new one takes to report for work.
+// S.songs: how many songs an album has.
 ((mode) => {
-  const S = (window.__S = { log: [], q: [], i: 0, pos: 0, at: 0, playing: false, net: true, tok: 0, refresh: 'r0', fail: 0 });
+  const S = (window.__S = { log: [], q: [], i: 0, pos: 0, at: 0, playing: false, net: true, tok: 0, refresh: 'r0', fail: 0, dev: null, players: [], webDead: false, readyIn: 10, songs: 12 });
   const now = () => performance.now();
   const adv = () => {
     if (S.playing) {
@@ -25,13 +28,8 @@
   S.adv = adv;
   const J = (o, s = 200) => new Response(s === 204 ? null : JSON.stringify(o), { status: s });
   const rf = window.fetch.bind(window);
-  let cbs = {};
-  const ev = (n, d) => (cbs[n] || []).forEach((f) => f(d));
-  const st = () => {
-    adv();
-    const t = S.q[S.i];
-    return t ? { paused: !S.playing, position: S.pos, track_window: { current_track: t } } : null;
-  };
+  // only the player that has the music hears about it
+  const tell = () => S.players.forEach((p) => p.state() && p.emit('player_state_changed', p.state()));
   window.fetch = async (u, o = {}) => {
     u = String(u.url || u);
     const M = o.method || 'GET';
@@ -56,6 +54,9 @@
     if (S.fail && M === 'PUT') return J({}, S.fail);
     if (P.startsWith('/me/player/play')) {
       adv();
+      const to = (/device_id=([^&]+)/.exec(P) || [])[1];
+      if (to && to.startsWith('web') && S.webDead) return J(null, 204);
+      if (to) S.dev = to;
       if (b) {
         S.q = b.uris.map(trk);
         S.i = b.offset ? b.offset.position : 0;
@@ -63,13 +64,13 @@
       }
       S.playing = true;
       S.at = now();
-      ev('player_state_changed', st());
+      tell();
       return J(null, 204);
     }
     if (P.startsWith('/me/player/pause')) {
       adv();
       S.playing = false;
-      ev('player_state_changed', st());
+      tell();
       return J(null, 204);
     }
     if (P.startsWith('/me/player/devices'))
@@ -89,7 +90,7 @@
     }
     if (P.startsWith('/albums/')) {
       const id = P.split('/')[2].split('?')[0];
-      const n = 12;
+      const n = S.songs;
       return J({ uri: 'spotify:album:' + id, name: id, images: [], tracks: { items: [...Array(n)].map((_, k) => trk(`spotify:track:${id}-${k + 1}`)), next: null } });
     }
     if (P.startsWith('/search')) {
@@ -104,29 +105,48 @@
       Player: class {
         constructor(o) {
           o.getOAuthToken(() => {});
+          this.cbs = {};
+          this.up = true;
+          this.id = 'web' + (S.players.push(this) > 1 ? S.players.length : '');
         }
         addListener(n, f) {
-          (cbs[n] = cbs[n] || []).push(f);
+          (this.cbs[n] = this.cbs[n] || []).push(f);
+        }
+        emit(n, d) {
+          (this.cbs[n] || []).forEach((f) => f(d));
+        }
+        state() {
+          adv();
+          const t = S.q[S.i];
+          return t && S.dev === this.id ? { paused: !S.playing, position: S.pos, track_window: { current_track: t } } : null;
         }
         async connect() {
-          setTimeout(() => ev('ready', { device_id: 'web' }), 10);
+          setTimeout(() => this.emit('ready', { device_id: this.id }), S.readyIn);
           return true;
         }
-        disconnect() {}
+        disconnect() {
+          this.up = false;
+          if (S.dev === this.id) {
+            adv();
+            S.playing = false;
+          }
+        }
         activateElement() {}
         async pause() {
           S.log.push('SDK pause');
+          if (S.dev !== this.id) return;
           adv();
           S.playing = false;
-          ev('player_state_changed', st());
+          tell();
         }
         async resume() {
+          if (S.dev !== this.id) return;
           adv();
           S.playing = true;
           S.at = now();
         }
         async getCurrentState() {
-          return st();
+          return this.state();
         }
       },
     };

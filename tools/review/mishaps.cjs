@@ -3,6 +3,9 @@
 //   touch     a finger on the tone arm that iPadOS takes away, a resting palm, a side that ends under the finger
 //   picture   the device takes the graphics memory back: the room opens again, and never goes round in circles
 //   memory    the graphics memory the room needs on an iPad: too much, and iPadOS takes the picture away or reloads the app
+//   spotify   the needle always stops the music, wherever it plays; one player in the page; one sign-in in two windows
+const fs = require('fs'),
+  path = require('path');
 const L = require('./lib.cjs');
 
 const parts = {};
@@ -219,4 +222,130 @@ parts.memory = async ({ report, errs }) => {
   console.log('     ' + JSON.stringify(m));
   report('no page errors', !errs(p).length, errs(p));
   await p.b.close();
+};
+
+// moves the clock while the made-up Spotify answers
+const talk = async (p, f, ms = 0) => {
+  await p.evaluate(f);
+  await p.evaluate(async (ms) => {
+    const step = async (k) => {
+      await __V.step();
+      if (k % 4 === 0) await new Promise((r) => __V.rt(r, 2));
+    };
+    let k = 0;
+    do await step(k++);
+    while (k < 12 || __T.busy || __T.tweens.length);
+    for (let i = 0; i < ms / 33; i++) await step(i);
+  }, ms);
+};
+const spotifyRoom = async (mode, script, more = '') => {
+  const fake = fs.readFileSync(path.join(__dirname, 'fake-spotify.js'), 'utf8');
+  return L.open({
+    size: 'ipadL',
+    ls: { 'rr-sp-token': JSON.stringify({ access: 'a0', refresh: 'r0', exp: 9e15, scope: 'streaming user-read-playback-state' }), 'rr-device': '"d1"', 'rr-set-tab': 'music' },
+    routes: async (p) => {
+      await p.addInitScript(`window.__mode='${mode}';` + fake + more);
+      await p.route(/sdk\.scdn\.co/, script || ((r) => r.fulfill({ contentType: 'text/javascript', body: 'window.onSpotifyWebPlaybackSDKReady()' })));
+    },
+  });
+};
+// what is heard: Record Room plays a silent track in the Spotify app while the needle is up, which does not count
+const heard = (p) =>
+  p.evaluate(() => {
+    __S.adv();
+    return { music: __S.playing && !/0XycH5D4znCfJIBeYt3upG/.test(__S.q[__S.i].uri), on: __S.dev, players: __S.players.map((x) => x.id + (x.up ? '' : ' closed')), needle: __T.playing, side: __T.cur && __T.cur.side, signedIn: __T.sp.signedIn() };
+  });
+const needleDown = async (p, id = 'rum') => {
+  await p.evaluate((id) => void __T.pull(__T.R.find((r) => r.id === id)), id);
+  await talk(p, () => {});
+  await talk(p, () => void __T.takeOut());
+  await talk(p, () => void __T.armTap(), 9000);
+};
+const cue = (p, ms = 9000) => talk(p, () => void __T.cueTap(), ms);
+const settings = async (p, ...names) => {
+  await p.evaluate(() => window.recordRoom.openSettings());
+  for (const n of names) await p.click(`#menu .pane button:text-is("${n}")`);
+  await p.click('#menu .x');
+};
+
+parts.spotify = async ({ report, errs }) => {
+  let asked = 0;
+  const p = await spotifyRoom('sdk', (r) => (++asked === 1 ? r.abort() : r.fulfill({ contentType: 'text/javascript', body: 'window.onSpotifyWebPlaybackSDKReady()' })));
+  await needleDown(p);
+  let h = await heard(p);
+  report('the player did not download at first: the next record plays in the page', h.music && h.on === 'web', [asked, h]);
+
+  await settings(p, 'Here');
+  await talk(p, () => {}, 3000);
+  await cue(p);
+  h = await heard(p);
+  report('Here, when it is Here already: still one player, and the needle stops it', !h.music && h.players.length === 1, h);
+
+  await p.evaluate(() => void (__S.webDead = true));
+  await cue(p);
+  const went = await heard(p);
+  await cue(p);
+  h = await heard(p);
+  report('the page did not start in time and the Spotify app took over: the needle stops it there', went.music && went.on === 'd1' && !h.music, [went, h]);
+
+  await p.evaluate(() => void ((__S.webDead = false), (__S.readyIn = 1500)));
+  await settings(p, 'Spotify app', 'Here', 'Spotify app');
+  await p.waitForTimeout(300);
+  await talk(p, () => {}, 4000);
+  const left = await p.evaluate(() => ({ here: __T.sp.status().inPage, up: __S.players.filter((x) => x.up).length }));
+  report('Here, then the Spotify app straight after: no player stays behind in the page', !left.here && !left.up, left);
+
+  await cue(p);
+  const app = await heard(p);
+  await settings(p, 'Here');
+  await talk(p, () => {}, 4000);
+  await cue(p);
+  h = await heard(p);
+  report('moved to Here while the Spotify app plays: the needle stops it there', app.music && app.on === 'd1' && !h.music, [app, h]);
+
+  await cue(p);
+  const on = await heard(p);
+  await settings(p, 'Disconnect');
+  await talk(p, () => {}, 2000);
+  h = await heard(p);
+  report('Disconnect while the page plays: the music stops', on.music && on.on.startsWith('web') && !h.music && !h.signedIn, [on, h]);
+  report('no page errors', !errs(p).length, errs(p));
+  await p.b.close();
+
+  // a second room: the Spotify app plays, and every album has one song
+  const q = await spotifyRoom('connect', (r) => r.abort(), '__S.songs = 1;');
+  // two hours on, another window has renewed the sign-in: its refresh token has replaced ours
+  const kept = await q.evaluate(async () => {
+    const now = Date.now;
+    Date.now = () => 9e15 + 1;
+    __S.refresh = 'r7';
+    localStorage.setItem('rr-sp-token', JSON.stringify({ access: 'a7', refresh: 'r7', exp: 9.1e15, scope: 'streaming' }));
+    await __T.sp.refreshDevices();
+    Date.now = now;
+    return { signedIn: __T.sp.signedIn(), stored: JSON.parse(localStorage.getItem('rr-sp-token')), log: __S.log.filter((x) => /TOKEN/.test(x)) };
+  });
+  report('the sign-in was renewed in another window: both stay signed in', kept.signedIn && !!kept.stored && kept.stored.refresh === 'r7', kept);
+
+  await needleDown(q, 'imm');
+  await q.evaluate(() => {
+    __S.adv();
+    __S.pos = 58000;
+    __T.cur.ms = 58000;
+    __S.log.length = 0;
+  });
+  const sides = [];
+  for (let i = 0; i < 12; i++) {
+    await talk(q, () => {}, 2000);
+    sides.push((await heard(q)).side);
+  }
+  h = await heard(q);
+  const orders = await q.evaluate(() => __S.log.filter((x) => /PUT/.test(x)));
+  report('a single with one song: it starts again without turning over', sides.every((x) => x === 0) && h.music && orders.length <= 2, [sides.join(''), h, orders]);
+
+  await settings(q, 'Disconnect');
+  await talk(q, () => {}, 2000);
+  h = await heard(q);
+  report('Disconnect while the Spotify app plays: the music stops', !h.music && !h.signedIn, h);
+  report('no page errors', !errs(q).length, errs(q));
+  await q.b.close();
 };
