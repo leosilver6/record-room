@@ -156,18 +156,27 @@ export const needsReconnect = () => signedIn() && !canStream() && playHere();   
 // otherwise, or when Leo picks it in Settings, through the Spotify app on this device
 const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 export function playHere() { return store.get('play-in') !== 'app'; }
-export function setPlayHere(on) { store.set('play-in', on ? 'here' : 'app'); if (on) { store.set('sdk-failed', ''); sdkFailed = false; sdkLoading = null; loadSdk(); } else { sdkFailed = true; try { sdkPlayer && sdkPlayer.disconnect(); } catch (e) {} sdkPlayer = null; sdkDevice = null; sdkLoading = null; } }
+export function setPlayHere(on) {
+  store.set('play-in', on ? 'here' : 'app');
+  if (!on) { sdkFailed = true; dropPlayer(); return; }
+  store.set('sdk-failed', ''); sdkFailed = false;
+  if (!inPage()) { sdkLoading = null; loadSdk(); }   // with a player already up, a second one would take over while the first plays on
+}
+let sdkTry = 0;   // which attempt at a player counts: one that turns up after the choice changed is let go again
+function dropPlayer() { sdkTry++; try { sdkPlayer && sdkPlayer.disconnect(); } catch (e) {} sdkPlayer = null; sdkDevice = null; sdkLoading = null; }
 let sdkPlayer = null, sdkDevice = null, sdkLoading = null, sdkFailed = !playHere() || store.get('sdk-failed') === navigator.userAgent, sdkState = null;
 function loadSdk() {
   if (sdkLoading) return sdkLoading;
   if (!canStream() || sdkFailed || typeof window === 'undefined') return Promise.resolve(null);
+  const my = ++sdkTry, late = () => my !== sdkTry;
   sdkLoading = new Promise(res => {
-    let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+    let done = false, made = false; const fin = v => { if (!done) { done = true; res(v); } };
     window.onSpotifyWebPlaybackSDKReady = () => {
+      if (made || late()) return; made = true;
       const p = new window.Spotify.Player({name: 'Record Room', getOAuthToken: cb => accessToken().then(cb).catch(() => {}), volume: .85});
-      p.addListener('ready', ({device_id}) => { sdkPlayer = p; sdkDevice = device_id; fin(device_id); });
-      p.addListener('not_ready', () => { sdkDevice = null; });
-      p.addListener('player_state_changed', st => { sdkState = st ? {at: performance.now(), st} : null; });
+      p.addListener('ready', ({device_id}) => { if (late()) { p.disconnect(); return; } sdkPlayer = p; sdkDevice = device_id; fin(device_id); });
+      p.addListener('not_ready', () => { if (!late()) sdkDevice = null; });
+      p.addListener('player_state_changed', st => { if (!late()) sdkState = st ? {at: performance.now(), st} : null; });
       p.addListener('initialization_error', () => { markSdkFailed(); fin(null); });   // this browser cannot play Spotify audio
       for (const ev of ['authentication_error', 'account_error']) p.addListener(ev, () => fin(null));
       p.addListener('playback_error', () => {});
