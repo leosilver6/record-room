@@ -87,7 +87,7 @@ export function initMenu() {
     const seg = $('div', {class: 'seg', role: 'radiogroup', 'aria-label': 'Play music'}, ...[['here', 'Here'], ['app', 'Spotify app']].map(([v, name]) =>
       $('button', {class: (sp.playHere() ? 'here' : 'app') === v ? 'on' : '', role: 'radio', 'aria-checked': String((sp.playHere() ? 'here' : 'app') === v), on: {click: () => { sp.setPlayHere(v === 'here'); render(); setTimeout(render, 1500); }}}, name)));
     return $('div', {}, group('Spotify', row($('span', {}, $('i', {class: 'dot'}), 'Connected'), $('button', {on: {click: () => { sp.signOut(); render(); }}}, 'Disconnect')),
-        !sp.standalone() && /iPhone|iPad/.test(navigator.userAgent + (navigator.maxTouchPoints > 1 ? 'iPad' : '')) ? row($('span', {}, 'Use this sign-in in the Home Screen app'), $('button', {on: {click: e => sp.copyForApp().then(() => { e.target.textContent = 'Copied'; })}}, 'Copy for the app')) : '',
+        !sp.standalone() && /iPhone|iPad/.test(navigator.userAgent + (navigator.maxTouchPoints > 1 ? 'iPad' : '')) ? row($('span', {}, 'Use this sign-in in the Home Screen app'), $('button', {on: {click: e => sp.copyForApp().then(() => { e.target.textContent = 'Copied'; }, () => { e.target.textContent = 'Could not copy'; })}}, 'Copy for the app')) : '',
         row($('span', {}, 'Play music'), seg)),
       group('Status', spStatus()));
   }
