@@ -218,6 +218,7 @@ let gen = 0;   // bumped by every play and pause: a play that finishes after a l
 const stale = my => my !== gen;
 let lastCmd = 0; export const settling = () => performance.now() - lastCmd < 4000;   // just told Spotify to play or pause: its state still lags
 let lastPlayGen = 0; const playingWanted = () => lastPlayGen === gen;
+let onApp = false;   // the last album went to the Spotify app, even though the page has a player: that is where a pause has to go
 export async function play(al, ms) {
   const my = ++gen; lastPlayGen = my; lastCmd = performance.now();
   clearTimeout(holdTimer); holding = false;
@@ -226,7 +227,7 @@ export async function play(al, ms) {
     const d = sdkDevice || await Promise.race([loadSdk(), new Promise(r => setTimeout(() => r(null), 2500))]);
     if (d && sdkDevice) {
       try {
-        sdkState = null;
+        sdkState = null; onApp = false;
         await api('/me/player/play?device_id=' + sdkDevice, {method: 'PUT', body: playBody(al, ti, tp)});
         if (stale(my)) { try { await sdkPlayer.pause(); } catch (e) {} return; }
         const t0 = performance.now();
@@ -246,6 +247,7 @@ export async function play(al, ms) {
   const {i, pos} = locate(al, ms);
   const body = playBody(al, i, pos);
   if (stale(my)) return;
+  onApp = true;
   try { await api('/me/player/play?device_id=' + dev, {method: 'PUT', body}); }
   catch (e) { if (e.status !== 404 || !devCache) throw e; devCache = null; const d2 = await findDevice(); if (!d2) throw Object.assign(new Error('no device'), {code: 'nodevice'}); await api('/me/player/play?device_id=' + d2, {method: 'PUT', body}); }   // the remembered device went away: look again once
   if (stale(my)) { await realPause(); return; }
@@ -260,7 +262,7 @@ const realPause = () => { clearTimeout(holdTimer); holding = false; return api('
 export async function pause() {
   gen++; lastCmd = performance.now();
   try {
-    if (inPage()) {
+    if (inPage() && !onApp) {
       await sdkPlayer.pause();
       // the in-page player sometimes misses a pause (iPad); check, and if Spotify still plays, tell Spotify itself
       setTimeout(async () => { try { const s = await sdkPlayer.getCurrentState(); if (s && !s.paused && !playingWanted()) await sdkPlayer.pause().then(() => api('/me/player/pause', {method: 'PUT'})).catch(() => {}); } catch (e) {} }, 700);
