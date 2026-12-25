@@ -17,10 +17,11 @@ function caaUrl(rec) {
     const artist = /Soundtrack/.test(rec.a) ? '' : ` AND artist:"${rec.a.replace(/"/g, '')}"`;
     try {
       const r = await fetch('https://musicbrainz.org/ws/2/release-group?fmt=json&limit=5&query=' + encodeURIComponent(`releasegroup:"${title}"${artist}`));
+      if (!r.ok) throw 0;   // too many questions at once, or a fault there: that is not "no cover"
       const j = await r.json();
       const g = (j['release-groups'] || [])[0];
       caa[rec.id] = g ? `https://coverartarchive.org/release-group/${g.id}/front-500` : null; save();
-    } catch (e) { /* offline: try again next visit */ }
+    } catch (e) { /* offline, or no answer: try again next visit */ }
     await wait(1100);
   });
   return queue.then(() => caa[rec.id] || null);
@@ -38,6 +39,6 @@ export async function cover(rec) {
     const al = sp.cachedAlbum(rec.id); if (al && al.image) try { return await loadImage(al.image); } catch (e) {}
   }
   const u = await caaUrl(rec);
-  if (u) try { return await loadImage(u); } catch (e) { caa[rec.id] = null; save(); }
+  if (u) try { return await loadImage(u); } catch (e) { /* offline, or gone there: the address is kept and tried again next visit */ }
   return null;
 }

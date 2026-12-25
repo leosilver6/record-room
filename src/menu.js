@@ -87,7 +87,7 @@ export function initMenu() {
     const seg = $('div', {class: 'seg', role: 'radiogroup', 'aria-label': 'Play music'}, ...[['here', 'Here'], ['app', 'Spotify app']].map(([v, name]) =>
       $('button', {class: (sp.playHere() ? 'here' : 'app') === v ? 'on' : '', role: 'radio', 'aria-checked': String((sp.playHere() ? 'here' : 'app') === v), on: {click: () => { sp.setPlayHere(v === 'here'); render(); setTimeout(render, 1500); }}}, name)));
     return $('div', {}, group('Spotify', row($('span', {}, $('i', {class: 'dot'}), 'Connected'), $('button', {on: {click: () => { sp.signOut(); render(); }}}, 'Disconnect')),
-        !sp.standalone() && /iPhone|iPad/.test(navigator.userAgent + (navigator.maxTouchPoints > 1 ? 'iPad' : '')) ? row($('span', {}, 'Use this sign-in in the Home Screen app'), $('button', {on: {click: e => sp.copyForApp().then(() => { e.target.textContent = 'Copied'; })}}, 'Copy for the app')) : '',
+        !sp.standalone() && /iPhone|iPad/.test(navigator.userAgent + (navigator.maxTouchPoints > 1 ? 'iPad' : '')) ? row($('span', {}, 'Use this sign-in in the Home Screen app'), $('button', {on: {click: e => sp.copyForApp().then(() => { e.target.textContent = 'Copied'; }, () => { e.target.textContent = 'Could not copy'; })}}, 'Copy for the app')) : '',
         row($('span', {}, 'Play music'), seg)),
       group('Status', spStatus()));
   }
@@ -97,7 +97,7 @@ export function initMenu() {
     const lights = rr && rr.lightings ? $('div', {class: 'lights', role: 'radiogroup', 'aria-label': 'Lighting'}, ...rr.lightings().map(l => $('button', {class: 'lt' + (l.id === now ? ' on' : ''), role: 'radio', 'aria-checked': String(l.id === now), on: {click: () => { rr.setLighting(l.id); render(); }}},
       $('i', {style: 'background:' + (SW[l.id] || '#888')}), l.id === 'auto' ? 'Automatic' : l.name))) : '';
     return $('div', {}, lights ? group('Lighting', lights, now === 'auto' ? $('p', {class: 'note'}, 'Follows the time of day: daylight from 7 AM, afternoon sun from 1 PM, the evening lamp from 5:30 PM.') : '') : '',
-      group('Screen', row($('span', {}, 'Keep the screen on while playing'), sw('awk', awakeOn(), on => localStorage.setItem('rr-awake', on ? 'on' : 'off'))),
+      group('Screen', row($('span', {}, 'Keep the screen on while playing'), sw('awk', awakeOn(), on => { localStorage.setItem('rr-awake', on ? 'on' : 'off'); if (window.recordRoom.keepAwake) window.recordRoom.keepAwake(); })),
         row($('span', {}, 'Show frame rate'), sw('fpsm', localStorage.getItem('rr-fps') === 'on', on => localStorage.setItem('rr-fps', on ? 'on' : 'off')))));
   }
   const coverEl = r => { const box = $('span', {class: 'cv'}, $('em', {}, r.t)), im = new Image(); im.alt = ''; im.onload = () => box.append(im);

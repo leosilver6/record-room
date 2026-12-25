@@ -1,8 +1,9 @@
-// The review in checks. Each part runs by itself: node tools/review/check.cjs room [records]|controls [size]|music [connect|sdk]
+// The review in checks. Each part runs by itself: node tools/review/check.cjs room [records]|controls [size]|music [connect|sdk]|mishaps [part]
 //   room      no invisible tap area is drawn (they left hard-edged patches on the wood), and through whole plays of four records
 //             nothing passes through a sleeve and nothing jumps from one frame to the next
 //   controls  every tap, drag, key and rotation, on one screen size (ipadL, ipadP, phoneP, phoneL, desk)
 //   music     the needle and a small made-up Spotify stay together, and each move sends one command
+//   mishaps   what goes wrong on a real iPhone or iPad, and that the room survives it (mishaps.cjs)
 // Every part also fails if the room falls back to live shadows on a slow first open, or on any page error.
 // Needs the review build: npx vite build -c tools/review/vite.config.js, served on 127.0.0.1:4174.
 const L = require('./lib.cjs'),
@@ -353,7 +354,9 @@ async function music(mode = 'connect') {
   await p.b.close();
 }
 
-({ room, controls, music })[part](arg).then(
+const mishaps = (what) => require('./mishaps.cjs')(what, { report, errs });
+
+({ room, controls, music, mishaps })[part](arg).then(
   () => {
     console.log(bad ? bad + ' FAILED' : 'PASSED');
     process.exit(bad ? 1 : 0);

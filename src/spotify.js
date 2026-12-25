@@ -28,7 +28,12 @@ export async function signIn() {
   const q = new URLSearchParams({client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES, code_challenge_method: 'S256', code_challenge: challenge, state});
   location.assign('https://accounts.spotify.com/authorize?' + q);
 }
-export function signOut() { tok = null; store.set('sp-token', null); }
+const forget = () => { tok = null; store.set('sp-token', null); };
+// Disconnect in settings. Music that Record Room started stops first: afterwards nothing here could stop it
+export function signOut() {
+  if (signedIn() && (holding || (gen && playingWanted()))) { gen++; realPause(); }
+  dropPlayer(); forget();
+}
 export const standalone = () => !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
 export let handoff = false;
 // moving the sign-in from Safari to the Home Screen app (they do not share storage on iPhone and iPad)
@@ -45,6 +50,7 @@ async function tokenRequest(params) {
   const r = await fetch('https://accounts.spotify.com/api/token', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams({client_id: CLIENT_ID, ...params})});
   if (!r.ok) { let d = ''; try { d = (await r.json()).error_description || ''; } catch (e) {} throw Object.assign(new Error('token ' + r.status + (d ? ': ' + d : '')), {status: r.status}); }
   const j = await r.json();
+  if (params.refresh_token && !tok) return j.access_token;   // disconnected while this was on its way: it must not connect again
   tok = {access: j.access_token, refresh: j.refresh_token || (tok && tok.refresh), exp: Date.now() + (j.expires_in - 60) * 1000, scope: j.scope || (tok && tok.scope) || ''};
   store.set('sp-token', tok); return tok.access;
 }
@@ -67,11 +73,14 @@ export async function handleRedirect() {
 async function accessToken() {
   if (!signedIn()) return null;
   if (Date.now() < tok.exp) return tok.access;
+  if (renewedElsewhere() && Date.now() < tok.exp) return tok.access;
   // one renewal at a time: Spotify replaces the refresh token each time, so two at once would make the second look signed out
   renewing = renewing || tokenRequest({grant_type: 'refresh_token', refresh_token: tok.refresh}).finally(() => { renewing = null; });
   // only Spotify's own no ends the sign-in; no connection, or trouble on Spotify's side, keeps it for the next try
-  try { return await renewing; } catch (e) { if (e.status === 400 || e.status === 401) { signOut(); return null; } throw e; }
+  try { return await renewing; } catch (e) { if (e.status === 400 || e.status === 401) { if (renewedElsewhere()) return accessToken(); forget(); return null; } throw e; }
 }
+// another window (a second tab) may have renewed the sign-in since: its refresh token has replaced ours, and asking with ours would sign both out
+function renewedElsewhere() { const k = store.get('sp-token'); if (!k || !k.refresh || !tok || k.refresh === tok.refresh) return false; tok = k; return true; }
 let renewing = null;
 async function api(path, opts = {}) {
   const t = await accessToken(); if (!t) throw new Error('signed out');
@@ -156,25 +165,34 @@ export const needsReconnect = () => signedIn() && !canStream() && playHere();   
 // otherwise, or when Leo picks it in Settings, through the Spotify app on this device
 const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 export function playHere() { return store.get('play-in') !== 'app'; }
-export function setPlayHere(on) { store.set('play-in', on ? 'here' : 'app'); if (on) { store.set('sdk-failed', ''); sdkFailed = false; sdkLoading = null; loadSdk(); } else { sdkFailed = true; try { sdkPlayer && sdkPlayer.disconnect(); } catch (e) {} sdkPlayer = null; sdkDevice = null; sdkLoading = null; } }
+export function setPlayHere(on) {
+  store.set('play-in', on ? 'here' : 'app');
+  if (!on) { sdkFailed = true; dropPlayer(); return; }
+  store.set('sdk-failed', ''); sdkFailed = false;
+  if (!inPage()) { sdkLoading = null; loadSdk(); }   // with a player already up, a second one would take over while the first plays on
+}
+let sdkTry = 0;   // which attempt at a player counts: one that turns up after the choice changed is let go again
+function dropPlayer() { sdkTry++; try { sdkPlayer && sdkPlayer.disconnect(); } catch (e) {} sdkPlayer = null; sdkDevice = null; sdkLoading = null; }
 let sdkPlayer = null, sdkDevice = null, sdkLoading = null, sdkFailed = !playHere() || store.get('sdk-failed') === navigator.userAgent, sdkState = null;
 function loadSdk() {
   if (sdkLoading) return sdkLoading;
   if (!canStream() || sdkFailed || typeof window === 'undefined') return Promise.resolve(null);
+  const my = ++sdkTry, late = () => my !== sdkTry;
   sdkLoading = new Promise(res => {
-    let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+    let done = false, made = false; const fin = v => { if (!done) { done = true; res(v); } };
     window.onSpotifyWebPlaybackSDKReady = () => {
+      if (made || late()) return; made = true;
       const p = new window.Spotify.Player({name: 'Record Room', getOAuthToken: cb => accessToken().then(cb).catch(() => {}), volume: .85});
-      p.addListener('ready', ({device_id}) => { sdkPlayer = p; sdkDevice = device_id; fin(device_id); });
-      p.addListener('not_ready', () => { sdkDevice = null; });
-      p.addListener('player_state_changed', st => { sdkState = st ? {at: performance.now(), st} : null; });
+      p.addListener('ready', ({device_id}) => { if (late()) { p.disconnect(); return; } sdkPlayer = p; sdkDevice = device_id; fin(device_id); });
+      p.addListener('not_ready', () => { if (!late()) sdkDevice = null; });
+      p.addListener('player_state_changed', st => { if (!late()) sdkState = st ? {at: performance.now(), st} : null; });
       p.addListener('initialization_error', () => { markSdkFailed(); fin(null); });   // this browser cannot play Spotify audio
       for (const ev of ['authentication_error', 'account_error']) p.addListener(ev, () => fin(null));
       p.addListener('playback_error', () => {});
       p.addListener('autoplay_failed', () => { lastErr = 'Tap the record player once more to let sound play.'; });
       p.connect().then(ok => { if (!ok) fin(null); });
     };
-    const sc = document.createElement('script'); sc.src = 'https://sdk.scdn.co/spotify-player.js'; sc.onerror = () => fin(null); document.head.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'https://sdk.scdn.co/spotify-player.js'; sc.onerror = () => { sc.remove(); if (!late()) sdkLoading = null; fin(null); }; document.head.appendChild(sc);   // no connection just then: the next record asks again
     setTimeout(() => fin(null), 9000);
   });
   return sdkLoading;
@@ -218,6 +236,7 @@ let gen = 0;   // bumped by every play and pause: a play that finishes after a l
 const stale = my => my !== gen;
 let lastCmd = 0; export const settling = () => performance.now() - lastCmd < 4000;   // just told Spotify to play or pause: its state still lags
 let lastPlayGen = 0; const playingWanted = () => lastPlayGen === gen;
+let onApp = false;   // the last album went to the Spotify app, even though the page has a player: that is where a pause has to go
 export async function play(al, ms) {
   const my = ++gen; lastPlayGen = my; lastCmd = performance.now();
   clearTimeout(holdTimer); holding = false;
@@ -226,7 +245,7 @@ export async function play(al, ms) {
     const d = sdkDevice || await Promise.race([loadSdk(), new Promise(r => setTimeout(() => r(null), 2500))]);
     if (d && sdkDevice) {
       try {
-        sdkState = null;
+        sdkState = null; onApp = false;
         await api('/me/player/play?device_id=' + sdkDevice, {method: 'PUT', body: playBody(al, ti, tp)});
         if (stale(my)) { try { await sdkPlayer.pause(); } catch (e) {} return; }
         const t0 = performance.now();
@@ -246,6 +265,7 @@ export async function play(al, ms) {
   const {i, pos} = locate(al, ms);
   const body = playBody(al, i, pos);
   if (stale(my)) return;
+  onApp = true;
   try { await api('/me/player/play?device_id=' + dev, {method: 'PUT', body}); }
   catch (e) { if (e.status !== 404 || !devCache) throw e; devCache = null; const d2 = await findDevice(); if (!d2) throw Object.assign(new Error('no device'), {code: 'nodevice'}); await api('/me/player/play?device_id=' + d2, {method: 'PUT', body}); }   // the remembered device went away: look again once
   if (stale(my)) { await realPause(); return; }
@@ -260,7 +280,7 @@ const realPause = () => { clearTimeout(holdTimer); holding = false; return api('
 export async function pause() {
   gen++; lastCmd = performance.now();
   try {
-    if (inPage()) {
+    if (inPage() && !onApp) {
       await sdkPlayer.pause();
       // the in-page player sometimes misses a pause (iPad); check, and if Spotify still plays, tell Spotify itself
       setTimeout(async () => { try { const s = await sdkPlayer.getCurrentState(); if (s && !s.paused && !playingWanted()) await sdkPlayer.pause().then(() => api('/me/player/pause', {method: 'PUT'})).catch(() => {}); } catch (e) {} }, 700);
@@ -276,7 +296,6 @@ export async function pause() {
     await realPause();
   } catch (e) {}
 }
-export const isHolding = () => holding;
 // leaving Record Room with the needle up: stop the silence now (keepalive lets the request finish as the app closes)
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden' || !holding) return;
