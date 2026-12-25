@@ -73,11 +73,14 @@ export async function handleRedirect() {
 async function accessToken() {
   if (!signedIn()) return null;
   if (Date.now() < tok.exp) return tok.access;
+  if (renewedElsewhere() && Date.now() < tok.exp) return tok.access;
   // one renewal at a time: Spotify replaces the refresh token each time, so two at once would make the second look signed out
   renewing = renewing || tokenRequest({grant_type: 'refresh_token', refresh_token: tok.refresh}).finally(() => { renewing = null; });
   // only Spotify's own no ends the sign-in; no connection, or trouble on Spotify's side, keeps it for the next try
-  try { return await renewing; } catch (e) { if (e.status === 400 || e.status === 401) { forget(); return null; } throw e; }
+  try { return await renewing; } catch (e) { if (e.status === 400 || e.status === 401) { if (renewedElsewhere()) return accessToken(); forget(); return null; } throw e; }
 }
+// another window (a second tab) may have renewed the sign-in since: its refresh token has replaced ours, and asking with ours would sign both out
+function renewedElsewhere() { const k = store.get('sp-token'); if (!k || !k.refresh || !tok || k.refresh === tok.refresh) return false; tok = k; return true; }
 let renewing = null;
 async function api(path, opts = {}) {
   const t = await accessToken(); if (!t) throw new Error('signed out');
