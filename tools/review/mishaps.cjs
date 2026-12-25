@@ -4,8 +4,12 @@
 //   picture   the device takes the graphics memory back: the room opens again, and never goes round in circles
 //   memory    the graphics memory the room needs on an iPad: too much, and iPadOS takes the picture away or reloads the app
 //   spotify   the needle always stops the music, wherever it plays; one player in the page; one sign-in in two windows
+//   offline   a silent connection or a failing server: the copy on the device opens, in every light
+//   update    a new version arrives, whole or by half
 const fs = require('fs'),
+  http = require('http'),
   path = require('path');
+const { chromium } = require('playwright');
 const L = require('./lib.cjs');
 
 const parts = {};
@@ -348,4 +352,112 @@ parts.spotify = async ({ report, errs }) => {
   report('Disconnect while the Spotify app plays: the music stops', !h.music && !h.signedIn, h);
   report('no page errors', !errs(q).length, errs(q));
   await q.b.close();
+};
+
+// the review build on a server that can go silent, fail, or bring a new version (same app, other page and script name)
+const server = (dir) => {
+  const TYPE = { html: 'text/html', js: 'text/javascript', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', glb: 'model/gltf-binary', webmanifest: 'application/manifest+json' };
+  const script = fs.readdirSync(path.join(dir, 'assets')).find((f) => /^index-.*\.js$/.test(f));
+  const s = { mode: 'ok', fresh: false };
+  const web = http.createServer((q, r) => {
+    const f = decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html').replace('index-NEW.js', script);
+    if (s.mode === 'silent') return;
+    if (s.mode === 'gone' || (s.mode === 'half' && f.startsWith('/assets/'))) return q.socket.destroy();
+    const file = path.join(dir, f),
+      there = file.startsWith(dir) && fs.existsSync(file) && s.mode !== 'error';
+    r.writeHead(there ? 200 : s.mode === 'error' ? 503 : 404, { 'Content-Type': (there && TYPE[f.split('.').pop()]) || 'text/html', 'Cache-Control': 'max-age=600', Vary: 'Accept-Encoding' });
+    if (!there) return r.end('Service Unavailable');
+    const body = fs.readFileSync(file);
+    r.end(s.fresh && f === '/index.html' ? String(body).replace(script, 'index-NEW.js').replace('<body', '<body data-version="new"') : body);
+  });
+  s.close = () => (web.closeAllConnections(), web.close());
+  return new Promise((up) => web.listen(0, '127.0.0.1', () => up(Object.assign(s, { url: `http://127.0.0.1:${web.address().port}/` }))));
+};
+// Record Room already on the device: opened twice on a good connection
+const onDevice = async () => {
+  const s = await server(path.resolve(process.env.REVIEW_DIR || path.join(__dirname, '../../dist-review')));
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const c = await b.newContext({ viewport: { width: 300, height: 200 } });
+  await c.route(
+    (u) => u.hostname !== '127.0.0.1' && /^http/.test(u.protocol),
+    (r) => r.abort(),
+  );
+  await c.addInitScript(() => {
+    const raf = requestAnimationFrame.bind(window), // a frame now and then is enough here
+      later = setTimeout.bind(window);
+    window.requestAnimationFrame = (f) => later(() => raf(f), 400);
+    window.setTimeout = (f, ms, ...a) => later(f, ms === 20000 ? 200 : ms, ...a); // the other light modes: fetched at once
+  });
+  const open = async (mode, fresh = false) => {
+    Object.assign(s, { mode, fresh });
+    const p = await c.newPage(),
+      t0 = Date.now();
+    const page = await p.goto(s.url, { waitUntil: 'commit', timeout: 15000 }).then(
+      () => (Date.now() - t0) / 1000,
+      () => null,
+    );
+    const up = async (ms = 30000) => page !== null && !!(await p.waitForFunction(() => document.body && document.body.classList.contains('ready'), null, { timeout: ms, polling: 200 }).catch(() => null));
+    return { p, page, up, about: () => p.evaluate(() => ({ version: document.body.dataset.version || 'old', bake: window.__rrBakeState })) };
+  };
+  const visit = async (mode, fresh, ms) => {
+    const v = await open(mode, fresh),
+      up = await v.up(ms),
+      a = up ? await v.about() : {};
+    await v.p.close();
+    return { page: v.page, up, ...a };
+  };
+  const whole = (v, version = 'old') => v.up && v.bake === 'baked' && v.version === version;
+
+  // the first visit puts the worker in place; another site on the same address has a cache of its own
+  const first = await open('ok');
+  await first.p.evaluate(async () => {
+    await (await caches.open('another-site')).put('/x', new Response('theirs'));
+    await caches.open('record-room-v1');
+    await navigator.serviceWorker.register('./sw.js');
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((r) => (navigator.serviceWorker.oncontrollerchange = r));
+  });
+  await first.p.close();
+  const second = await open('ok');
+  await second.up();
+  const close = async () => {
+    await b.close();
+    s.close();
+  };
+  return { c, second, visit, whole, close };
+};
+parts.offline = async ({ report }) => {
+  const { second, visit, whole, close } = await onDevice();
+  const names = await second.p.evaluate(() => caches.keys());
+  report('the worker clears its own older copies, and no other site', names.includes('another-site') && !names.includes('record-room-v1'), names);
+  let lights = [];
+  for (let i = 0; i < 30 && lights.length < 4; i++) {
+    lights = await second.p.evaluate(async () => (await (await caches.open('record-room-v2')).keys()).map((r) => r.url.match(/lm-(\w+)\.png/)).flatMap((m) => (m ? [m[1]] : [])));
+    await second.p.waitForTimeout(300);
+  }
+  report('the light of every mode is kept on the device', lights.length === 4, lights);
+  await second.p.close();
+
+  let v = await visit('error');
+  report('the server answers with an error: the room opens from the device', whole(v), v);
+  v = await visit('silent');
+  report('a silent connection: the page is there within 6 s, and the room is whole', whole(v) && v.page < 6, v);
+  await close();
+};
+parts.update = async ({ report }) => {
+  const { c, second, visit, whole, close } = await onDevice();
+  await second.p.close();
+  let v = await visit('half', true, 3000); // without its script this page cannot open: no need to wait for it
+  const after = await visit('gone');
+  report('half a new version arrived: without a connection the older one still opens, whole', !v.up && whole(after), [v, after]);
+  // the worker starts afresh, as it does a while after the app was closed
+  const w = await c.newPage(),
+    dev = await c.newCDPSession(w);
+  await dev.send('ServiceWorker.enable');
+  await dev.send('ServiceWorker.stopAllWorkers');
+  await w.close();
+  v = await visit('ok', true);
+  const kept = await visit('gone');
+  report('a new version arrives on a good connection, and is the one kept', whole(v, 'new') && whole(kept, 'new'), [v, kept]);
+  await close();
 };
