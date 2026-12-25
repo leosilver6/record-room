@@ -4,6 +4,8 @@
 //   picture   the device takes the graphics memory back: the room opens again, and never goes round in circles
 //   memory    the graphics memory the room needs on an iPad: too much, and iPadOS takes the picture away or reloads the app
 //   spotify   the needle always stops the music, wherever it plays; one player in the page; one sign-in in two windows
+//   settings  switches act at once, a refused copy says so, and a cover that did not arrive is asked for again
+//   strip     the strip iPadOS shows under an app in a window has the color of the room's edge
 //   offline   a silent connection or a failing server: the copy on the device opens, in every light
 //   update    a new version arrives, whole or by half
 const fs = require('fs'),
@@ -352,6 +354,97 @@ parts.spotify = async ({ report, errs }) => {
   report('Disconnect while the Spotify app plays: the music stops', !h.music && !h.signedIn, h);
   report('no page errors', !errs(q).length, errs(q));
   await q.b.close();
+};
+
+parts.settings = async ({ report, errs }) => {
+  const added = [
+    { id: 'sp_busy', t: 'Busy Album', a: 'Someone', sp: 'busy', z: 1 },
+    { id: 'sp_quiet', t: 'Quiet Album', a: 'Someone', sp: 'quiet', z: 1 },
+  ];
+  const json = (r, status, body) => r.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+  const p = await L.open({
+    size: 'phoneP',
+    app: false,
+    ls: { 'rr-collection': JSON.stringify({ removed: [], added }), 'rr-sp-token': JSON.stringify({ access: 'a0', refresh: 'r0', exp: 9e15, scope: 'streaming' }), 'rr-set-tab': 'room' },
+    routes: async (p) => {
+      await p.route(/musicbrainz/, (r) => (/Busy/.test(r.request().url()) ? json(r, 503, { error: 'busy' }) : json(r, 200, { 'release-groups': [{ id: 'g1' }] })));
+      await p.addInitScript(() => {
+        window.__locks = [];
+        const request = async () => {
+          const l = new EventTarget();
+          l.on = true;
+          l.release = async () => {
+            l.on = false;
+            l.dispatchEvent(new Event('release'));
+          };
+          __locks.push(l);
+          return l;
+        };
+        Object.defineProperty(navigator, 'wakeLock', { value: { request } });
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('NotAllowedError')) } });
+      });
+    },
+  });
+  // MusicBrainz was busy for one record, and the picture of the other did not arrive: neither means "no cover"
+  let kept = {};
+  for (let i = 0; i < 40 && !('sp_quiet' in kept); i++) {
+    await p.waitForTimeout(150);
+    await run(p, 300);
+    kept = JSON.parse((await p.evaluate(() => localStorage.getItem('rr-caa'))) || '{}');
+  }
+  await p.waitForTimeout(300);
+  kept = JSON.parse((await p.evaluate(() => localStorage.getItem('rr-caa'))) || '{}');
+  report('a cover that did not arrive is asked for again next time', !('sp_busy' in kept) && /g1/.test(kept.sp_quiet), kept);
+
+  const awake = () => p.evaluate(() => __locks.filter((l) => l.on).length);
+  await play(p);
+  const seen = [await awake()];
+  await p.evaluate(() => window.recordRoom.openSettings());
+  for (let i = 0; i < 2; i++) {
+    await p.click('#awk');
+    seen.push(await awake());
+  }
+  // on, and off again before the first answer came
+  await p.evaluate(() => (document.getElementById('awk').click(), document.getElementById('awk').click(), document.getElementById('awk').click()));
+  seen.push(await awake());
+  report('keep the screen on: the switch acts at once', seen.join() === '1,0,1,0', seen);
+
+  await p.click('#menu .tab[aria-label="Music"]');
+  await p.click('#menu .pane button:text-is("Copy for the app")');
+  report('a refused copy says so', await p.locator('#menu .pane button:text-is("Could not copy")').count());
+  report('no page errors', !errs(p).length, errs(p));
+  await p.b.close();
+};
+
+// real frames here: the color is read from the picture itself
+parts.strip = async ({ report }) => {
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const c = await b.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  const p = await c.newPage();
+  await p.route(
+    (u) => u.hostname !== '127.0.0.1' && /^http/.test(u.protocol),
+    (r) => r.abort(),
+  );
+  await p.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+  await p.goto(process.env.REVIEW_URL || 'http://127.0.0.1:4174/?debug');
+  await p.waitForFunction(() => document.body.classList.contains('ready'), null, { timeout: 90000, polling: 200 });
+  for (const light of ['daylight', 'evening']) {
+    if (light !== 'daylight') await p.evaluate((l) => window.recordRoom.setLighting(l), light);
+    await p.waitForTimeout(4000);
+    const edge = await p.evaluate(async (png) => {
+      const im = new Image();
+      im.src = 'data:image/png;base64,' + png;
+      await im.decode();
+      const x = Object.assign(document.createElement('canvas'), { width: im.width, height: im.height }).getContext('2d');
+      x.drawImage(im, 0, 0);
+      const d = x.getImageData((im.width * 0.1) | 0, im.height - 3, (im.width * 0.8) | 0, 1).data,
+        sum = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k] / (d.length / 4);
+      return { room: sum.map(Math.round), strip: getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number) };
+    }, (await p.screenshot()).toString('base64'));
+    report(light + ": the strip has the color of the room's edge", edge.room.every((v, i) => Math.abs(v - edge.strip[i]) <= 6), edge);
+  }
+  await b.close();
 };
 
 // the review build on a server that can go silent, fail, or bring a new version (same app, other page and script name)
