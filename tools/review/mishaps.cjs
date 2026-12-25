@@ -14,6 +14,7 @@ const fs = require('fs'),
 const { chromium } = require('playwright');
 const L = require('./lib.cjs');
 
+const OPENING = 120000; // patience for the whole room to come up: about 12 s on a good machine, 40 s on GitHub's
 const parts = {};
 module.exports = async (part, tools) => {
   for (const k of part ? [part] : Object.keys(parts)) await parts[k](tools);
@@ -140,7 +141,7 @@ parts.picture = async ({ report, errs }) => {
     return p.evaluate(() => !!window.__before).catch(() => false);
   };
   const back = async () => {
-    const came = await p.waitForFunction(() => !window.__before && document.body.classList.contains('ready'), null, { timeout: 45000 }).catch(() => null);
+    const came = await p.waitForFunction(() => !window.__before && document.body.classList.contains('ready'), null, { timeout: OPENING }).catch(() => null);
     if (!came) return 'never opened again';
     const s = await p.evaluate(() => ({ bake: window.__rrBakeState, lost: __T.renderer.getContext().isContextLost(), covers: __rr.covers() }));
     await L.hold(p);
@@ -429,7 +430,7 @@ parts.strip = async ({ report }) => {
   );
   await p.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
   await p.goto(process.env.REVIEW_URL || 'http://127.0.0.1:4174/?debug');
-  await p.waitForFunction(() => document.body.classList.contains('ready'), null, { timeout: 90000, polling: 200 });
+  await p.waitForFunction(() => document.body.classList.contains('ready'), null, { timeout: OPENING, polling: 200 });
   for (const light of ['daylight', 'evening']) {
     if (light !== 'daylight') await p.evaluate((l) => window.recordRoom.setLighting(l), light);
     await p.waitForTimeout(4000);
@@ -493,7 +494,7 @@ const onDevice = async () => {
       () => (Date.now() - t0) / 1000,
       () => null,
     );
-    const up = async (ms = 30000) => page !== null && !!(await p.waitForFunction(() => document.body && document.body.classList.contains('ready'), null, { timeout: ms, polling: 200 }).catch(() => null));
+    const up = async (ms = OPENING) => page !== null && !!(await p.waitForFunction(() => document.body && document.body.classList.contains('ready'), null, { timeout: ms, polling: 200 }).catch(() => null));
     return { p, page, up, about: () => p.evaluate(() => ({ version: document.body.dataset.version || 'old', bake: window.__rrBakeState })) };
   };
   const visit = async (mode, fresh, ms) => {
@@ -528,7 +529,7 @@ parts.offline = async ({ report }) => {
   const names = await second.p.evaluate(() => caches.keys());
   report('the worker clears its own older copies, and no other site', names.includes('another-site') && !names.includes('record-room-v1'), names);
   let lights = [];
-  for (let i = 0; i < 30 && lights.length < 4; i++) {
+  for (let i = 0; i < 100 && lights.length < 4; i++) {
     lights = await second.p.evaluate(async () => (await (await caches.open('record-room-v2')).keys()).map((r) => r.url.match(/lm-(\w+)\.png/)).flatMap((m) => (m ? [m[1]] : [])));
     await second.p.waitForTimeout(300);
   }
