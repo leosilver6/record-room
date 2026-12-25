@@ -183,7 +183,7 @@ function loadSdk() {
       p.addListener('autoplay_failed', () => { lastErr = 'Tap the record player once more to let sound play.'; });
       p.connect().then(ok => { if (!ok) fin(null); });
     };
-    const sc = document.createElement('script'); sc.src = 'https://sdk.scdn.co/spotify-player.js'; sc.onerror = () => fin(null); document.head.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = 'https://sdk.scdn.co/spotify-player.js'; sc.onerror = () => { sc.remove(); if (!late()) sdkLoading = null; fin(null); }; document.head.appendChild(sc);   // no connection just then: the next record asks again
     setTimeout(() => fin(null), 9000);
   });
   return sdkLoading;
