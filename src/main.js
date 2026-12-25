@@ -1152,7 +1152,10 @@ async function settle() {
   await tw(900, p => { ang = a0 - coast * p; seat(); }, out);
 }
 async function flipSide(keep) {
-  if (busy) return; busy = true; const r = cur; phase = 'flip'; onMat = true; cueUp = true; sync(); cueUp = false;
+  if (busy) return;
+  // a single with one song on Spotify has nothing on side B: the needle goes back to the start of the song, instead of the record turning over twice
+  if (!keep && !cur.side && alOf(cur).split >= alOf(cur).total && autoTracks(cur)) return playTrack(cur, {side: 0, k: 0});
+  busy = true; const r = cur; phase = 'flip'; onMat = true; cueUp = true; sync(); cueUp = false;
   await moveArm(ARM_REST, UP_REST);
   await settle(); onMat = false;
   const c = discG.position.clone(), rx0 = flatRx(r), up = c.clone().setY(c.y + 16);
