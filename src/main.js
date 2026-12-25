@@ -1825,5 +1825,8 @@ window.__rrBakeReady = (async () => {
     if (!ready[lightName]) lightPreset(lightName); else set(lightName);   // the mode may have changed while the room was loading
     window.__rrBakeState = 'baked';
     window.__rrBaked = {meshes: root.children.length, hidden: info.static.length, mats, set};
+    // the light of the other modes is kept on the device too, once and quietly, one file at a time: without a connection, a mode that was
+    // never used here (the evening lamp of Automatic, say) dropped the room back to slow live light
+    setTimeout(async () => { try { if (navigator.serviceWorker.controller) for (const n in info.presets) { const u = base + 'lm-' + n + '.png' + v; if (!ready[n] && !await caches.match(u)) await (await fetch(u)).blob(); } } catch (e) {} }, 20000);
   } catch (e) { console.warn('baked light skipped', e); window.__rrBakeState = 'live (bake failed)'; }
 })();
