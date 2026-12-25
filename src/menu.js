@@ -97,7 +97,7 @@ export function initMenu() {
     const lights = rr && rr.lightings ? $('div', {class: 'lights', role: 'radiogroup', 'aria-label': 'Lighting'}, ...rr.lightings().map(l => $('button', {class: 'lt' + (l.id === now ? ' on' : ''), role: 'radio', 'aria-checked': String(l.id === now), on: {click: () => { rr.setLighting(l.id); render(); }}},
       $('i', {style: 'background:' + (SW[l.id] || '#888')}), l.id === 'auto' ? 'Automatic' : l.name))) : '';
     return $('div', {}, lights ? group('Lighting', lights, now === 'auto' ? $('p', {class: 'note'}, 'Follows the time of day: daylight from 7 AM, afternoon sun from 1 PM, the evening lamp from 5:30 PM.') : '') : '',
-      group('Screen', row($('span', {}, 'Keep the screen on while playing'), sw('awk', awakeOn(), on => localStorage.setItem('rr-awake', on ? 'on' : 'off'))),
+      group('Screen', row($('span', {}, 'Keep the screen on while playing'), sw('awk', awakeOn(), on => { localStorage.setItem('rr-awake', on ? 'on' : 'off'); if (window.recordRoom.keepAwake) window.recordRoom.keepAwake(); })),
         row($('span', {}, 'Show frame rate'), sw('fpsm', localStorage.getItem('rr-fps') === 'on', on => localStorage.setItem('rr-fps', on ? 'on' : 'off')))));
   }
   const coverEl = r => { const box = $('span', {class: 'cv'}, $('em', {}, r.t)), im = new Image(); im.alt = ''; im.onload = () => box.append(im);

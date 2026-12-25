@@ -766,7 +766,7 @@ function setFavorites(ids) {
   for (const r of R) { r.face = FACE[r.id] || null; r.mesh.rotation.set(0, 0, r.lean); r.mesh.scale.x = 1; }
   restack(); for (const r of R) if (r.face) facePose(r); snugEnd(); return true;
 }
-window.recordRoom = {setFavorites, favorites: () => FAVS.slice(), records: () => R.map(r => ({id: r.id, title: r.t, artist: r.a}))};
+window.recordRoom = {setFavorites, keepAwake: () => keepAwake(playing), favorites: () => FAVS.slice(), records: () => R.map(r => ({id: r.id, title: r.t, artist: r.a}))};
 
 /* ---------- the disc ---------- */
 const discG = new THREE.Group(); scene.add(discG); discG.visible = false;
@@ -905,11 +905,16 @@ function songNow(r) {
   return '';
 }
 // keep the screen awake while a record plays, so a phone or iPad on a stand stays on
-let wake = null;
+let wake = null, wakeWanted = false;
 async function keepAwake(on) {
+  wakeWanted = on && awakeOn();
   try {
-    if (on && awakeOn() && !wake && navigator.wakeLock && document.visibilityState === 'visible') { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
-    if (!on && wake) { await wake.release(); wake = null; }
+    if (wakeWanted && !wake && navigator.wakeLock && document.visibilityState === 'visible') {
+      const w = await navigator.wakeLock.request('screen');
+      if (!wakeWanted || wake) { await w.release(); return; }   // the needle was lifted, or the switch turned off, before the answer came
+      wake = w; w.addEventListener('release', () => { if (wake === w) wake = null; });
+    }
+    if (!wakeWanted && wake) { const w = wake; wake = null; await w.release(); }
   } catch (e) { wake = null; }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && playing) keepAwake(true); });
