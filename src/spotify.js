@@ -28,7 +28,12 @@ export async function signIn() {
   const q = new URLSearchParams({client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES, code_challenge_method: 'S256', code_challenge: challenge, state});
   location.assign('https://accounts.spotify.com/authorize?' + q);
 }
-export function signOut() { tok = null; store.set('sp-token', null); }
+const forget = () => { tok = null; store.set('sp-token', null); };
+// Disconnect in settings. Music that Record Room started stops first: afterwards nothing here could stop it
+export function signOut() {
+  if (signedIn() && (holding || (gen && playingWanted()))) { gen++; realPause(); }
+  dropPlayer(); forget();
+}
 export const standalone = () => !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches));
 export let handoff = false;
 // moving the sign-in from Safari to the Home Screen app (they do not share storage on iPhone and iPad)
@@ -45,6 +50,7 @@ async function tokenRequest(params) {
   const r = await fetch('https://accounts.spotify.com/api/token', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams({client_id: CLIENT_ID, ...params})});
   if (!r.ok) { let d = ''; try { d = (await r.json()).error_description || ''; } catch (e) {} throw Object.assign(new Error('token ' + r.status + (d ? ': ' + d : '')), {status: r.status}); }
   const j = await r.json();
+  if (params.refresh_token && !tok) return j.access_token;   // disconnected while this was on its way: it must not connect again
   tok = {access: j.access_token, refresh: j.refresh_token || (tok && tok.refresh), exp: Date.now() + (j.expires_in - 60) * 1000, scope: j.scope || (tok && tok.scope) || ''};
   store.set('sp-token', tok); return tok.access;
 }
@@ -70,7 +76,7 @@ async function accessToken() {
   // one renewal at a time: Spotify replaces the refresh token each time, so two at once would make the second look signed out
   renewing = renewing || tokenRequest({grant_type: 'refresh_token', refresh_token: tok.refresh}).finally(() => { renewing = null; });
   // only Spotify's own no ends the sign-in; no connection, or trouble on Spotify's side, keeps it for the next try
-  try { return await renewing; } catch (e) { if (e.status === 400 || e.status === 401) { signOut(); return null; } throw e; }
+  try { return await renewing; } catch (e) { if (e.status === 400 || e.status === 401) { forget(); return null; } throw e; }
 }
 let renewing = null;
 async function api(path, opts = {}) {
