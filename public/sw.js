@@ -36,7 +36,7 @@ self.addEventListener('fetch', e => {
 async function keepPage(r) {
   const c = await caches.open(CACHE), need = [...(await r.clone().text()).matchAll(/"(\.\/assets\/[^"]+)"/g)].map(m => new URL(m[1], self.registration.scope).href);
   for (let i = 0; i < 60; i++) {   // the page is asking for it right now
-    if ((await Promise.all(need.map(u => c.match(u)))).every(Boolean)) return c.put('./', r);
+    if ((await Promise.all(need.map(u => c.match(u, {ignoreVary: true})))).every(Boolean)) return c.put('./', r);   // by its address alone: browsers differ in what else they compare
     await new Promise(res => setTimeout(res, 500));
   }
 }

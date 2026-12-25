@@ -15,7 +15,9 @@ const { chromium } = require('playwright');
 const L = require('./lib.cjs');
 
 const parts = {};
-module.exports = (part, tools) => parts[part](tools);
+module.exports = async (part, tools) => {
+  for (const k of part ? [part] : Object.keys(parts)) await parts[k](tools);
+};
 
 const state = (p) => p.evaluate(() => ({ phase: __T.phase, busy: __T.busy, playing: __T.playing, side: __T.cur && __T.cur.side, view: __T.view }));
 const run = (p, ms) => p.evaluate((ms) => __V.run(ms), ms);
@@ -458,7 +460,9 @@ const server = (dir) => {
     if (s.mode === 'gone' || (s.mode === 'half' && f.startsWith('/assets/'))) return q.socket.destroy();
     const file = path.join(dir, f),
       there = file.startsWith(dir) && fs.existsSync(file) && s.mode !== 'error';
-    r.writeHead(there ? 200 : s.mode === 'error' ? 503 : 404, { 'Content-Type': (there && TYPE[f.split('.').pop()]) || 'text/html', 'Cache-Control': 'max-age=600', Vary: 'Accept-Encoding' });
+    // like GitHub Pages. The script also varies with a header that only the page sends: the worker has to find it by its address alone
+    const Vary = f.endsWith(script) ? 'Accept-Encoding, Accept' : 'Accept-Encoding';
+    r.writeHead(there ? 200 : s.mode === 'error' ? 503 : 404, { 'Content-Type': (there && TYPE[f.split('.').pop()]) || 'text/html', 'Cache-Control': 'max-age=600', Vary });
     if (!there) return r.end('Service Unavailable');
     const body = fs.readFileSync(file);
     r.end(s.fresh && f === '/index.html' ? String(body).replace(script, 'index-NEW.js').replace('<body', '<body data-version="new"') : body);
