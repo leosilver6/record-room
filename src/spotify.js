@@ -296,7 +296,6 @@ export async function pause() {
     await realPause();
   } catch (e) {}
 }
-export const isHolding = () => holding;
 // leaving Record Room with the needle up: stop the silence now (keepalive lets the request finish as the app closes)
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden' || !holding) return;

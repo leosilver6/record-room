@@ -403,11 +403,10 @@ const paperMat = new THREE.MeshStandardMaterial({color: '#d8d0bf', roughness: .8
 /* ---------- room: wall, bookcase, table, turntable ---------- */
 const wall = new THREE.Mesh(new THREE.PlaneGeometry(700, 420), wallMat); wall.position.set(0, 100, -24); wall.receiveShadow = true; scene.add(wall);
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(700, 500), new THREE.MeshPhysicalMaterial({color: '#4a3020', roughness: .5, clearcoat: .3, clearcoatRoughness: .5})); floor.rotation.x = -Math.PI / 2; floor.position.set(0, -68, 220); floor.receiveShadow = true; scene.add(floor);
-const skirt = new THREE.Mesh(new THREE.BoxGeometry(700, 10, 1.6), new THREE.MeshStandardMaterial({color: '#d9d4cc', roughness: .6})); skirt.position.set(0, -63, -23.2); skirt.receiveShadow = true;   // no baseboard in Leo's room
 
 const pulledScale = r => Math.min(1, .75 / r.th);
 const ROWB = [58];                            // ledge surface                            // y of the shelf surface
-const W_IN = 35, PITCH = 1.2, REC_H = 31, REC_T = .8;
+const W_IN = 35, PITCH = 1.2, REC_T = .8;
 const caseG = new THREE.Group(); scene.add(caseG);
 function box(w, h, d, mat, x, y, z, rad = .7) {
   const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 5, rad), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; caseG.add(m); return m;
@@ -476,19 +475,8 @@ function brushTex(rep, radial) {
   }
   return tex(c, rep, false);
 }
-function smudgeTex() {
-  const S = 512, c = canvas(S, S), x = c.getContext('2d'); x.fillStyle = '#1a1a1a'; x.fillRect(0, 0, S, S);
-  for (let i = 0; i < 14; i++) {          // fingerprints and wipes raise roughness locally
-    const px = rnd() * S, py = rnd() * S, r = 20 + rnd() * 16;
-    for (let k = 0; k < 9; k++) { x.strokeStyle = `rgba(90,90,90,${.05 + rnd() * .06})`; x.lineWidth = 1.2; x.beginPath(); x.ellipse(px, py, r - k * 2, (r - k * 2) * 1.35, rnd(), 0, 7); x.stroke(); }
-  }
-  for (let i = 0; i < 4; i++) { const g = x.createLinearGradient(0, 0, S, S); x.strokeStyle = 'rgba(70,70,70,.08)'; x.lineWidth = 30 + rnd() * 30; x.beginPath(); x.moveTo(rnd() * S, rnd() * S); x.quadraticCurveTo(rnd() * S, rnd() * S, rnd() * S, rnd() * S); x.stroke(); }
-  for (let i = 0; i < 300; i++) { x.fillStyle = `rgba(255,255,255,${rnd() * .35})`; x.fillRect(rnd() * S, rnd() * S, 1.5, 1.5); }
-  return tex(c, null, false);
-}
 const satinBlack = new THREE.MeshPhysicalMaterial({color: '#0d0d0f', metalness: .2, roughness: .5, roughnessMap: brushTex([2, 2]), anisotropy: .5, clearcoat: .22, clearcoatRoughness: .35, envMapIntensity: .35});
 satinBlack.envMap = scene.environment;
-const plateMat = satinBlack;
 const alu = new THREE.MeshPhysicalMaterial({color: '#cfd2d8', metalness: 1, roughness: .3, roughnessMap: brushTex([1, 1], true), anisotropy: .8});
 const aluFlat = new THREE.MeshPhysicalMaterial({color: '#d4d6db', metalness: 1, roughness: .28, roughnessMap: brushTex([1, 1]), anisotropy: .8});
 const chrome = new THREE.MeshPhysicalMaterial({color: '#eceef2', metalness: 1, roughness: .07});
@@ -509,8 +497,6 @@ const spindle = new THREE.Mesh(new THREE.CapsuleGeometry(.3, 1.1, 6, 20), chrome
 for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ttm(new THREE.CylinderGeometry(1.9, 2.1, 2.8, 40), knobFootMat, x * 16, 1, z * 11.5); ttm(new THREE.CylinderGeometry(2.15, 2.15, .3, 40), rubber, x * 16, -.25, z * 11.5); }   // tall feet set well in from the edges
 // printed markings
 function lblCanvas(text) { const c = canvas(256, 64), g = c.getContext('2d'); g.fillStyle = '#eef0f3'; g.font = '600 36px "Helvetica Neue",Helvetica,Arial,sans-serif'; try { g.letterSpacing = '4px'; } catch (e) {} g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(text, 128, 44); return c; }
-const LBL_Z = 16.45;                                 // every marking printed on one baseline, at one size, just in front of its key
-function label(text, x) { const m = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), (t => new THREE.MeshStandardMaterial({map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: .45, transparent: true, depthWrite: false, roughness: .5, metalness: .2, polygonOffset: true, polygonOffsetFactor: -2}))(tex(lblCanvas(text)))); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.06, LBL_Z); TT.add(m); return m; }
 function hitBox(w, h, d, x, y, z, kind) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({transparent: true, opacity: 0, depthWrite: false})); m.position.set(x, y, z); m.userData.kind = kind; m.visible = false; TT.add(m); return m; }   // never drawn, not even by the contact shadow pass; taps still find it, since the raycaster ignores visibility
 // start/stop: a wide key sunk in a recess, with real travel
 // controls like Leo's deck: a speed knob (OFF / 33 / 45, tap to start or stop) and a volume knob, right of the arm
@@ -526,8 +512,6 @@ function knob(x, z) {
 const speedKnob = knob(19.6, 5.6), volKnob = knob(19.6, 11.6); volKnob.rotation.y = -.6;
 function mark(text, x, z, w = 3.2) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), (t => new THREE.MeshStandardMaterial({map: t, emissiveMap: t, color: '#d9d4ca', emissive: '#000000', emissiveIntensity: 0, roughness: .6, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2}))(tex(lblCanvas(text)))); m.rotation.x = -Math.PI / 2; m.position.set(x, 7.06, z); TT.add(m); return m; }
 mark('VOLUME', 19.6, 14.35); mark('33', 19.08, 7.8, 2.7); mark('45', 20.12, 7.8, 2.7);   // printed in front of each knob, clear of the resting headshell
-const btn = new THREE.Object3D(), BTN_Y = 0;          // kept for older code paths; the knob is the control now
-const spd = {'33': {key: new THREE.Object3D(), lamp: {material: {}}}, '45': {key: new THREE.Object3D(), lamp: {material: {}}}};
 const hits = [];                                     // the speed knob only shows the speed; the needle starts and stops the platter
 // a small push button on the front of the left speaker, like the button on powered speakers: it opens the settings
 // one slim push key set into the front of the plinth, centred on its left side, like the function key on a real deck: it opens the settings
@@ -539,7 +523,6 @@ const setBtns = [], setHits = [], setMats = [new THREE.MeshPhysicalMaterial({col
 const setHit = setHits[0];
 let setT = 0;
 function settingsTap(o) { const now = performance.now(); if (now - setT < 450) return; setT = now; press(((o && o.userData.btn) || setBtns[0]).userData.cap, .22, .14); const f = window.recordRoom && window.recordRoom.openSettings; if (typeof f === 'function') f(); }
-const led2 = {material: {}};
 // 45 adapter in its well
 ttm(new THREE.CylinderGeometry(1.9, 1.9, .9, 48), alu, -19.4, 7.45, -14.2);
 ttm(new THREE.CylinderGeometry(.5, .5, .95, 24), new THREE.MeshStandardMaterial({color: '#0c0c0e'}), -19.4, 7.47, -14.2);
@@ -677,7 +660,6 @@ const LID_OPEN = -1.32;
 lid.rotation.x = 0;
 
 /* ---------- records on the shelf ---------- */
-let cnt = [0, 0];
 R.forEach(r => { r.row = 0; r.col = r.i; r.side = 0; r.ms = 0; });
 function sizeOf(r) { return r.z === 1 ? 31 : r.z > .7 ? 25.4 : 17.8; }
 const sleeveMats = r => [
@@ -735,7 +717,7 @@ const LEAN = .1;                                    // records stand nearly upri
 const artistKey = a => a.replace(/^The /, '');
 const SHELF = [...R].sort((a, b) => b.size - a.size || artistKey(a.a).localeCompare(artistKey(b.a)) || a.t.localeCompare(b.t));
 function restack(ms = 0, moving = null) {
-  const y0 = ROWB[0], wl = -W_IN / 2 + .05, GAP = .04, jobs = [];
+  const y0 = ROWB[0], GAP = .04, jobs = [];
   let prev = null;                                   // corners of the record before, in the x,y plane
   for (const r of SHELF) {
     if (r.out || r.face) continue;
@@ -830,7 +812,6 @@ function applyCam() {
 /* ---------- tweens ---------- */
 const io = t => t * t * t * (t * (6 * t - 15) + 10);   // smootherstep: starts and stops with no jolt in speed or acceleration
 const out = t => 1 - Math.pow(1 - t, 3);
-const inn = t => t * t * t;
 const tweens = []; let camTween = false, viewTok = 0;
 function tw(ms, fn, ease = io) { return new Promise(res => tweens.push({t0: performance.now(), ms: Math.max(1, ms * M), fn, ease, res})); }
 const lerp = THREE.MathUtils.lerp;
@@ -934,14 +915,9 @@ function armPlay(r) {
 let armTheta = ARM_REST, armUp = UP_REST;
 const applyArm = () => { armPivot.rotation.y = armTheta; armLift.position.y = armUp; };
 const OUT_X = 38;                                  // disc leaves by the left edge, fully clear of a 31.5 cm sleeve, so it never crosses the sleeve on its way to the easel
-const sp33 = () => Math.round(rpm) === 45 ? '45' : '33';
-const sideName = r => r.side ? 'side B' : 'side A';
 const flatRx = r => r.side ? Math.PI : 0;           // disc lying flat with the current side up
 
 function ui() {
-  const h = {shelf: zoomHalf === null ? 'Tap a side of the shelf to look closer.' : lifted ? 'Tap it again to pull it out.' : 'Tap a spine to lift it. Tap outside the shelf to step back.', sleeve: 'Tap the sleeve to take the disc out, or tap outside it to put it back.', loaded: 'Tap the tone arm to play, or tap the record to put it away.',
-    ready: note ? note : playing ? `Now spinning ${cur && cur.t}, ${sideName(cur)}.` : cueUp ? 'Needle lifted with the cue lever. Tap the lever to lower it.' : 'Stopped. Press START, or lift the arm to put the record away.',
-    flip: 'Side finished. Turning the record over.'};
   $('hint').textContent = note || (playing && phase === 'ready' ? songNow(cur) : '');
   $('hint').classList.toggle('note', !!note);   // no instructions; only the song playing or a Spotify problem
   $('sp').hidden = !(sp.hasClientId() && !sp.signedIn());
@@ -1005,10 +981,8 @@ const bez = (a, b, c, t) => new THREE.Vector3().copy(a).multiplyScalar((1 - t) *
 const aboveP = () => new THREE.Vector3(platterW.x, 40, platterW.z);   // low enough to stay in the close shot
 const UPRIGHT = Math.PI / 2;                        // disc spin angle at which the label reads upright to the viewer
 const outV = () => new THREE.Vector3(OUT_X, sleeveV.y, sleeveV.z);
-const midV = () => new THREE.Vector3(22, 58, 58);
 const holdV = () => new THREE.Vector3(OUT_X + 4, sleeveV.y + 18, sleeveV.z - 46);   // up and well back, above the easel and behind the sleeve's whole path
 const mid2V = () => new THREE.Vector3(4, 98, cur && cur.side ? 56 : 48);   // arcs up and over the easel, never through the sleeve on it; side B turns the other way, so it swings a little wider of the open lid
-const TWO = Math.PI * 2;
 // the record sits on the platter, so both share one angle
 let discOff = UPRIGHT;                              // fixed offset between platter angle and the disc on it
 const sgn = () => (cur && cur.side ? -1 : 1);
@@ -1018,7 +992,7 @@ function seat() { discM.rotation.y = discOff + sgn() * ang; }
 async function pull(r) {
   if (busy) return; busy = true;
   if (cur) await putBack(true);
-  cur = r; setDisc(r); prefetch(r); rpm = r.z === 1 ? 33.33 : 45; showSpeed(); ui(); await slideOut(r);   // 12 inch at 33, 10 inch and 7 inch at 45
+  cur = r; setDisc(r); prefetch(r); rpm = r.z === 1 ? 33.33 : 45; knobTo(); ui(); await slideOut(r);   // 12 inch at 33, 10 inch and 7 inch at 45
   discG.visible = true; discM.rotation.y = UPRIGHT; discPose(sleeveV.clone(), Math.PI / 2);
   phase = 'sleeve'; busy = false; ui();
 }
@@ -1129,26 +1103,11 @@ async function cueTap() {
 // a key that travels down and springs back
 const backOut = t => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
 function press(m, y0, depth, hold = 0) { return tw(70, p => { m.position.y = y0 - depth * p; }, t => t).then(() => tw(220, p => { m.position.y = y0 - depth + (depth - hold) * p; }, backOut)); }
-function startTap() {
-  if (phase !== 'loaded' && phase !== 'ready') return;
-  motorOn = !motorOn; sync();
-}
 let turnMark = null;                                 // turns the baked copy of the speed knob's pointer, once the bake is in
 const knobAngle = () => Math.round(rpm) === 45 ? .8 : -.8, setKnob = a => { speedKnob.rotation.y = a; if (turnMark) turnMark(a); };
 setKnob(knobAngle());                                // placed, not turned, at start: the bake check compares the knob with where it was baked
 function knobTo() { const a0 = speedKnob.rotation.y, a1 = knobAngle(); if (a0 !== a1) tw(260, p => { setKnob(lerp(a0, a1, p)); }, out); }
-function showSpeed() { knobTo(); for (const k of ['33', '45']) { const on = sp33() === k, o = spd[k]; o.lamp.material.emissiveIntensity = on ? 2.4 : 0; const y = on ? 7.08 : 7.2; tw(160, p => { o.key.position.y = lerp(o.key.position.y, y, p); }); } }
-function speedTap(k) {
-  if (phase !== 'loaded' && phase !== 'ready') return;
-  if (sp33() === k) { press(spd[k].key, 7.08, .1); return; }
-  rpm = k === '45' ? 45 : 33.33; showSpeed();
-  ui();
-}
 function openLid(open) { const a0 = lid.rotation.x, a1 = open ? LID_OPEN : 0; return tw(open ? 1300 : 1500, p => { lid.rotation.x = lerp(a0, a1, p); }, io); }
-async function playToggle() {
-  if (busy || phase !== 'ready') return;
-  motorOn = !motorOn; sync();
-}
 // bring the platter to rest with the label upright
 async function settle() {
   motorOn = false; sync();
@@ -1199,7 +1158,7 @@ async function putBack(silent) {
 
 /* ---------- input: tap to select, drag to look around, pinch or scroll to zoom ---------- */
 const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
-let down = null; const pts = new Map(); let pinch0 = 0, zf0 = 1;
+let down = null; const pts = new Map();
 const cvs = $('gl');
 let lastHit = null;
 function pick(e) {
@@ -1213,7 +1172,7 @@ const letGo = () => { down = null; if (armDrag) armDrop(); };
 cvs.addEventListener('pointerdown', e => {
   if (e.isPrimary) { pts.clear(); if (armDrag) letGo(); }   // a first finger: any other touch still listed never got its end, and would make every tap look like a pinch
   pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); cvs.setPointerCapture(e.pointerId);
-  if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zf0 = tZf; if (down) down.moved = true; return; }
+  if (pts.size === 2) { if (down) down.moved = true; return; }
   down = {id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), yaw: tYaw, pitch: tPitch, moved: false};
   if ((phase === 'ready' || phase === 'loaded') && !busy && viewName === 'close' && pick(e) === armHit) down.arm = true;   // may become a drag of the tone arm
   nameAt(e);
@@ -1236,7 +1195,6 @@ function liftRec(r) { if (lifted && lifted !== r) liftTo(lifted, false); lifted 
 function lower() { if (lifted) liftTo(lifted, false); lifted = null; showCap(null); }
 async function zoomTo() { if (busy) return; busy = true; zoomHalf = 0; ui(); await setView('shelfZ', 1100); busy = false; ui(); }
 async function zoomOut() { if (busy) return; busy = true; lower(); zoomHalf = null; ui(); await setView('shelf', 1000); busy = false; ui(); }
-const halfOf = r => SHELF.indexOf(r) < SHELF.length / 2 ? 0 : 1;
 // which half of the shelf a tap landed on, even between records
 const edgeOn = standaloneApp(); let edgeAt = 0, edgeKey = '', edgeDone = false;
 function edgeColor() {
@@ -1278,10 +1236,9 @@ function nameAt(e) {
   if (!r) ui();
 }
 cvs.addEventListener('pointerleave', e => { if (named) { named = null; ui(); } if (songShown && viewName === 'easel' && e.pointerType === 'mouse') showSong(null); });   // a finger always 'leaves' when it lifts
-const endPtr = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = 0; };
-cvs.addEventListener('pointercancel', e => { endPtr(e); if (!down || down.id === e.pointerId) letGo(); });   // a resting palm that iPadOS ignores is cancelled too: the finger on the arm keeps it
+cvs.addEventListener('pointercancel', e => { pts.delete(e.pointerId); if (!down || down.id === e.pointerId) letGo(); });   // a resting palm that iPadOS ignores is cancelled too: the finger on the arm keeps it
 cvs.addEventListener('pointerup', e => {
-  endPtr(e); const d = down; if (pts.size === 0) down = null;
+  pts.delete(e.pointerId); const d = down; if (pts.size === 0) down = null;
   if (d && d.arm && armDrag) { if (d.id === e.pointerId) letGo(); return; }
   if (!d || d.moved || performance.now() - d.t > 600) return;
   const o = pick(e);
@@ -1301,9 +1258,6 @@ cvs.addEventListener('pointerup', e => {
   if (!o) { if (phase === 'sleeve' && !busy) putBack(); return; }
   if (o === discM) { if (!busy && phase === 'loaded') putBack(); return; }
   const k = o.userData.kind;
-  if (k === 'start') return startTap();
-  if (k === 'speed33') return speedTap('33');
-  if (k === 'speed45') return speedTap('45');
   if (k === 'cue') return cueTap();
   if (busy) return;
   if (phase === 'shelf') pull(o.userData.rec); else if (phase === 'sleeve') takeOut(); else armTap();
@@ -1351,10 +1305,10 @@ addEventListener('keydown', e => {
 
 /* ---------- loop ---------- */
 let last = performance.now(), focusD = -1, aoK = 0, shTail = 0, fpsN = 0, fpsMax = 0, fpsT = performance.now();
-let perfT = 0, perfN = 0, shadowTick = 0, lastSh = NaN, slowQ = false, fastQ = 0;
+let perfT = 0, perfN = 0, slowQ = false, fastQ = 0;
 function frame(now) {
   const realDt = Math.min(1, (now - last) / 1000), dt = Math.min(.05, realDt); last = now;
-  if (!document.hidden && realDt < .5) { perfT += realDt; perfN++; if (perfT > 3) { const avg = perfT / perfN, pr = renderer.getPixelRatio(); if (avg > 1 / 40) { slowQ = true; fastQ = 0; } else if (avg < 1 / 56) fastQ++; else fastQ = 0; perfT = 0; perfN = 0; } }
+  if (!document.hidden && realDt < .5) { perfT += realDt; perfN++; if (perfT > 3) { const avg = perfT / perfN; if (avg > 1 / 40) { slowQ = true; fastQ = 0; } else if (avg < 1 / 56) fastQ++; else fastQ = 0; perfT = 0; perfN = 0; } }
   if (!slowQ && fastQ >= 2 && !tweens.length && !camTween && !busy) { fastQ = 0; const top = Math.min(devicePixelRatio, 2), pr = renderer.getPixelRatio(); if (pr < top - .01) { renderer.setPixelRatio(Math.min(top, pr + .25)); resize(); } else if (!bokeh.enabled) bokeh.enabled = true; }
   if (slowQ && !tweens.length && !camTween && !busy) { slowQ = false; const pr = renderer.getPixelRatio(); if (bokeh.enabled) bokeh.enabled = false; else if (pr > 1.3) { renderer.setPixelRatio(Math.max(1.25, pr - .25)); resize(); } }
   { const L = lamp.visible ? KEYS.concat([lamp]) : KEYS, N = L.length, mv = !!(tweens.length || armDrag), forced = renderer.shadowMap.needsUpdate; ++shF;
@@ -1365,7 +1319,7 @@ function frame(now) {
     else if (shF % 5 === 0) { const j = (shF / 5) % N; upd = i => i === j; }       // still (a record spinning): one light now and then, never all at once
     if (upd) { L.forEach((l, i) => { l.shadow.autoUpdate = upd(i); }); renderer.shadowMap.needsUpdate = true; } }
   for (let i = tweens.length - 1; i >= 0; i--) { const t = tweens[i], p = Math.min(1, (now - t.t0) / t.ms); t.fn(t.ease(p)); if (p >= 1) { tweens.splice(i, 1); t.res(); } }
-  if (!camTween) { yaw += (tYaw - yaw) * Math.min(1, dt * 8); pitch += (tPitch - pitch) * Math.min(1, dt * 8); if (!down && Math.abs(tYaw) + Math.abs(tPitch) > 0 && phase === 'shelf' && false) {} }
+  if (!camTween) { yaw += (tYaw - yaw) * Math.min(1, dt * 8); pitch += (tPitch - pitch) * Math.min(1, dt * 8); }
   if (!camTween) zf += (tZf - zf) * Math.min(1, dt * 8);
   const w = rpm * Math.PI / 30; spinV += ((motorOn ? w : 0) - spinV) * Math.min(1, dt * (motorOn ? 1.6 : 1.1));
   if (spinV > 1e-3) { ang -= spinV * dt; if (phase === 'loaded' || phase === 'ready' || onMat) seat(); }
@@ -1387,7 +1341,7 @@ function frame(now) {
   if (edgeOn && now - edgeAt > 700 && document.body.classList.contains('ready')) { edgeAt = now; const k = camera.matrixWorld.elements.map(v => v.toFixed(2)).join() + lightName + innerHeight; if (k !== edgeKey) { edgeKey = k; edgeDone = false; } else if (!edgeDone) { edgeDone = true; edgeColor(); } }
   requestAnimationFrame(frame);
 }
-applyArm(); resize(); showSpeed(); sync(); requestAnimationFrame(frame);
+applyArm(); resize(); knobTo(); sync(); requestAnimationFrame(frame);
 initMenu(); initIdle();
 sp.handleRedirect().catch(e => e.message).then(msg => { sp.warmUp(); reveal(); ui(); if (msg) { $('hint').textContent = msg; $('hint').classList.add('note'); } if (sp.handoff) setTimeout(() => window.recordRoom.openSettings && window.recordRoom.openSettings(), 1200); });
 // glossy things should mirror this room (blue wall, ledge, dark front), not the bright studio light probe:
@@ -1395,7 +1349,7 @@ sp.handleRedirect().catch(e => e.message).then(msg => { sp.warmUp(); reveal(); u
 function captureRoom() {
   const rt = new THREE.WebGLCubeRenderTarget(256, {type: THREE.HalfFloatType}), cc = new THREE.CubeCamera(.5, 2000, rt);
   cc.position.set(TT.position.x, TT.position.y + 14, TT.position.z + 6);
-  const hide = [lid, discG], was = hide.map(o => o.visible); hide.forEach(o => { o.visible = false; }); const oe = scene.environment;
+  const hide = [lid, discG], was = hide.map(o => o.visible); hide.forEach(o => { o.visible = false; });
   cc.update(renderer, scene); hide.forEach((o, i) => { o.visible = was[i]; });
   const pm = new THREE.PMREMGenerator(renderer), env = pm.fromCubemap(rt.texture).texture; pm.dispose(); rt.dispose();
   const old = roomEnv; roomEnv = env; scene.environment = env; scene.environmentIntensity = envI; if (old) old.dispose(); shadowAll();
@@ -1492,7 +1446,7 @@ const DECOR = new THREE.Group(); scene.add(DECOR);
     [0, [-64, 71, -23.86], [0, 0, .07]], [4, [-58.5, 64.5, -23.7], [0, 0, -.11]],
     [2, [37.5, TOP + 5.25, 43.95], [-.2, -.25, .03]],
     [1, [-19.5, TOP + .06, 57.4], [-Math.PI / 2, .38, 0]], [3, [53.2, 71.5, -23.86], [0, 0, -.06]]];
-  { const fronts = [], backs = [], A = null;
+  { const fronts = [], backs = [];
     for (const [cell, p0, r] of POLS) { const p = p0.slice();
       // seat every card: no corner inside the speaker or sunk into the dresser top (the leaning one is nudged out and up until it is clear)
       for (let k = 0; k < 40; k++) { const mm = new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2], 'YXZ')), new THREE.Vector3(1, 1, 1));

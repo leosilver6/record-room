@@ -13,8 +13,6 @@
 <style>
 html,body{margin:0;height:100%;background:#0b0907;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%;font-family:ui-rounded,system-ui,sans-serif;color:#f4ecdf;-webkit-tap-highlight-color:transparent}
 #gl{position:fixed;top:0;left:0;width:100vw;height:100vh;height:calc(100lvh + env(safe-area-inset-top) + env(safe-area-inset-bottom));min-height:calc(100% + env(safe-area-inset-top) + env(safe-area-inset-bottom));touch-action:none;display:block;cursor:default}
-h1{position:fixed;top:max(14px,env(safe-area-inset-top));left:0;right:0;margin:0;text-align:center;font-size:15px;letter-spacing:.02em;pointer-events:none;text-shadow:0 1px 6px #000}
-h1 small{display:block;font:500 11px system-ui;opacity:.75}
 #ui{position:fixed;left:0;right:0;bottom:max(18px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
 #cap{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 40px);text-align:center;pointer-events:none;visibility:hidden;color:#fff;text-shadow:0 2px 10px #000,0 1px 3px #000}
 #cap.on{visibility:visible}
@@ -22,13 +20,9 @@ h1 small{display:block;font:500 11px system-ui;opacity:.75}
 #cap span{display:block;margin-top:4px;font:500 14px/1.3 system-ui,sans-serif;color:#e8e2d6}
 @media (max-height:480px){#cap{top:calc(env(safe-area-inset-top) + 8px)}#cap b{font-size:20px}#cap span{margin-top:1px;font-size:13px}}   /* a phone on its side: the caption stays above the records */
 #hint{min-height:18px;font:500 13px/1.3 system-ui,sans-serif;letter-spacing:.01em;color:#f1ece4d9;text-shadow:0 1px 4px #000;padding:0 20px;text-align:center}
-#bar{display:flex;gap:8px;pointer-events:auto}
-button,label.b{font:500 13px system-ui,sans-serif;border:0;background:none;color:#f1ece4;padding:12px 14px;min-height:44px;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;text-shadow:0 1px 4px #000;opacity:.85}
+button{font:500 13px system-ui,sans-serif;border:0;background:none;color:#f1ece4;padding:12px 14px;min-height:44px;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;text-shadow:0 1px 4px #000;opacity:.85}
 button:disabled{opacity:.35}
-#back{position:fixed;top:max(6px,env(safe-area-inset-top));left:6px}
-#back[hidden]{display:none}
-#ph{text-decoration:underline;text-underline-offset:3px}
-button:focus-visible,label.b:focus-within{outline:3px solid #ffe27a;outline-offset:2px}
+button:focus-visible{outline:3px solid #ffe27a;outline-offset:2px}
 #vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 45%,#0000 55%,#0009 100%)}
 #hint:empty{display:none}
 #sp{pointer-events:auto;font:500 12px system-ui,sans-serif;color:#f1ece4;opacity:.7;text-decoration:underline;text-underline-offset:3px;text-shadow:0 1px 4px #000;padding:10px 14px;min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center}
