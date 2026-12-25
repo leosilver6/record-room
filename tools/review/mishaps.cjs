@@ -145,7 +145,7 @@ parts.picture = async ({ report, errs }) => {
     return s;
   };
   const whole = (s) => s.bake === 'baked' && !s.lost && s.covers > 0;
-  const hint = () => p.evaluate(() => document.getElementById('hint').textContent);
+  const hint = () => p.evaluate(() => (getComputedStyle(document.getElementById('gl')).visibility === 'hidden' ? '' : 'on top of a lost picture: ') + document.getElementById('hint').textContent);
 
   // in the background: nothing happens there, and the room opens again on return
   await look(false);
@@ -163,7 +163,7 @@ parts.picture = async ({ report, errs }) => {
     said = await hint();
   if (stayed) await p.touchscreen.tap(200, 60);
   s = await back();
-  report('lost again within a minute: it waits for a tap', stayed && /Tap to open/.test(said) && whole(s), [stayed, said, s]);
+  report('lost again within a minute: it waits for a tap', stayed && /^This device .* Tap to open/.test(said) && whole(s), [stayed, said, s]);
 
   // while a record plays: the music is not cut off
   await p.evaluate(() => sessionStorage.removeItem('rr-reopened'));
@@ -174,7 +174,7 @@ parts.picture = async ({ report, errs }) => {
     asks = await hint();
   if (on) await p.touchscreen.tap(200, 60);
   s = await back();
-  report('lost while a record plays: it plays on until a tap', on && st.playing && /Tap to open/.test(asks) && whole(s), [on, st, asks, s]);
+  report('lost while a record plays: it plays on until a tap', on && st.playing && /^This device .* Tap to open/.test(asks) && whole(s), [on, st, asks, s]);
   report('no page errors', !errs(p).length, errs(p));
   await p.b.close();
 };

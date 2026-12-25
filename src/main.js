@@ -99,6 +99,7 @@ function lean(t) { t.onUpdate = () => { const im = t.image; if (im && im.width >
 // is left (the drawings are gone, see lean): it came back with every cover black. So it opens again, once it is being looked at. It waits
 // for a tap instead when a record is playing (the music goes on), or when it happens twice in a minute (never round and round by itself)
 renderer.domElement.addEventListener('webglcontextlost', () => {
+  renderer.domElement.style.visibility = 'hidden';   // each browser paints a lost picture its own way, some in white: the dark page behind it keeps the words readable
   const reopen = () => { try { sessionStorage.setItem('rr-reopened', Date.now()); } catch (e) {} location.reload(); };
   let last = 0; try { last = +sessionStorage.getItem('rr-reopened') || 0; } catch (e) {}
   if (playing || Date.now() - last < 60000) { const say = () => { note = 'This device ran low on memory and lost the picture. Tap to open the room again.'; ui(); }; say(); setInterval(say, 1000); addEventListener('pointerdown', reopen, {once: true}); return; }
