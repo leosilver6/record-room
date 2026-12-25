@@ -91,6 +91,16 @@ const COVER_K = 2;   // the cover art stays sharp everywhere, since it fills the
 function canvas(w, h, k = TEX_K) { const c = document.createElement('canvas'); c.width = w * k; c.height = h * k; c.getContext('2d').scale(k, k); if (DEBUG) (window.__cv || (window.__cv = [])).push(new WeakRef(c)); return c; }
 // once a sleeve or disc picture is on the graphics card, its drawing canvas is let go: Safari counts every live canvas against one small budget
 function lean(t) { t.onUpdate = () => { const im = t.image; if (im && im.width > 4 && im.getContext) setTimeout(() => { im.width = im.height = 0; }, 0); t.onUpdate = null; }; return t; }
+// iPhones and iPads can take a page's graphics memory back, most often while it is in the background. The room cannot be redrawn from what
+// is left (the drawings are gone, see lean): it came back with every cover black. So it opens again, once it is being looked at. It waits
+// for a tap instead when a record is playing (the music goes on), or when it happens twice in a minute (never round and round by itself)
+renderer.domElement.addEventListener('webglcontextlost', () => {
+  const reopen = () => { try { sessionStorage.setItem('rr-reopened', Date.now()); } catch (e) {} location.reload(); };
+  let last = 0; try { last = +sessionStorage.getItem('rr-reopened') || 0; } catch (e) {}
+  if (playing || Date.now() - last < 60000) { const say = () => { note = 'This device ran low on memory and lost the picture. Tap to open the room again.'; ui(); }; say(); setInterval(say, 1000); addEventListener('pointerdown', reopen, {once: true}); return; }
+  const look = () => { if (document.visibilityState === 'visible') { document.removeEventListener('visibilitychange', look); setTimeout(reopen, 300); } };
+  document.addEventListener('visibilitychange', look); look();
+});
 function tex(c, rep, srgb = true) {
   const t = new THREE.CanvasTexture(c); t.anisotropy = maxAniso;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;

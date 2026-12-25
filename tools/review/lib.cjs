@@ -5,6 +5,8 @@ const {chromium} = require('playwright');
 const UA = {ipad: 'Mozilla/5.0 (iPad; CPU OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1', iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1'};
 const SIZES = {ipadL: [1180, 820, 'ipad'], ipadP: [820, 1180, 'ipad'], phoneP: [393, 852, 'iphone'], phoneL: [852, 393, 'iphone'], desk: [1440, 900, null]};
 exports.SIZES = SIZES;
+// the clock is ours from here on. The room's next frame may still be on its way (up to 1.5 s): without it nothing would move
+exports.hold = p => p.evaluate(async () => { const V = window.__V; V.freeze(); while (!V.raf.length) await new Promise(r => V.rt(r, 5)); await V.run(300); });
 exports.open = async ({size = 'ipadL', dpr = 1, ls = {}, app = true, url = process.env.REVIEW_URL || 'http://127.0.0.1:4174/?debug', routes} = {}) => {
   const b = await chromium.launch({args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
   const [w, h, ua] = SIZES[size];
@@ -27,6 +29,6 @@ exports.open = async ({size = 'ipadL', dpr = 1, ls = {}, app = true, url = proce
     V.at = v => { const T = window.__T, p = new T.THREE.Vector3(...v).project(T.camera); return [(p.x + 1) / 2, (1 - p.y) / 2]; };
   }, [ls, app]);
   await p.goto(url, {timeout: 240000}); await p.waitForFunction(() => document.body.classList.contains('ready'), null, {timeout: 600000});
-  await p.evaluate(async () => { window.__V.freeze(); await window.__V.run(300); });
+  await exports.hold(p);
   p.b = b; p.ctx = ctx; return p;
 };

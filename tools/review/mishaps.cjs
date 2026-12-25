@@ -1,6 +1,7 @@
 // Things that go wrong on a real iPhone or iPad, and that the room has to survive. Each one here was a bug first.
 // Run a part by itself: node tools/review/check.cjs mishaps touch
 //   touch     a finger on the tone arm that iPadOS takes away, a resting palm, a side that ends under the finger
+//   picture   the device takes the graphics memory back: the room opens again, and never goes round in circles
 const L = require('./lib.cjs');
 
 const parts = {};
@@ -104,6 +105,66 @@ parts.touch = async ({ report, errs }) => {
   await go(p, () => {});
   s = await state(p);
   report('a touch whose end never arrives: the next tap still counts', s.view === 'room', s);
+  report('no page errors', !errs(p).length, errs(p));
+  await p.b.close();
+};
+
+parts.picture = async ({ report, errs }) => {
+  const p = await L.open({ size: 'phoneP' });
+  const lose = () =>
+    p.evaluate(() => {
+      window.__before = true;
+      __T.renderer.getContext().getExtension('WEBGL_lose_context').loseContext();
+    });
+  const look = (visible) =>
+    p.evaluate((visible) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (visible ? 'visible' : 'hidden') });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, visible);
+  // the page may be on its way out while it is asked: that counts as gone
+  const same = async (ms) => {
+    await run(p, ms).catch(() => {});
+    await p.waitForTimeout(1500);
+    return p.evaluate(() => !!window.__before).catch(() => false);
+  };
+  const back = async () => {
+    const came = await p.waitForFunction(() => !window.__before && document.body.classList.contains('ready'), null, { timeout: 45000 }).catch(() => null);
+    if (!came) return 'never opened again';
+    const s = await p.evaluate(() => ({ bake: window.__rrBakeState, lost: __T.renderer.getContext().isContextLost(), covers: __rr.covers() }));
+    await L.hold(p);
+    return s;
+  };
+  const whole = (s) => s.bake === 'baked' && !s.lost && s.covers > 0;
+  const hint = () => p.evaluate(() => document.getElementById('hint').textContent);
+
+  // in the background: nothing happens there, and the room opens again on return
+  await look(false);
+  await lose();
+  const waited = await same(1000);
+  await look(true);
+  await run(p, 500).catch(() => {});
+  let s = await back();
+  report('picture lost in the background: the room opens again on return, whole', waited && whole(s), [waited, s]);
+  if (!whole(s)) return p.b.close(); // the rest starts from a room that came back
+
+  // again straight away: it says so and waits for a tap
+  await lose();
+  const stayed = await same(3000),
+    said = await hint();
+  if (stayed) await p.touchscreen.tap(200, 60);
+  s = await back();
+  report('lost again within a minute: it waits for a tap', stayed && /Tap to open/.test(said) && whole(s), [stayed, said, s]);
+
+  // while a record plays: the music is not cut off
+  await p.evaluate(() => sessionStorage.removeItem('rr-reopened'));
+  await play(p);
+  await lose();
+  const on = await same(3000),
+    st = on && (await state(p)),
+    asks = await hint();
+  if (on) await p.touchscreen.tap(200, 60);
+  s = await back();
+  report('lost while a record plays: it plays on until a tap', on && st.playing && /Tap to open/.test(asks) && whole(s), [on, st, asks, s]);
   report('no page errors', !errs(p).length, errs(p));
   await p.b.close();
 };
