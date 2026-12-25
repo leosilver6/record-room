@@ -44,13 +44,17 @@ const pm = new THREE.PMREMGenerator(renderer);
 }
 scene.environmentIntensity = .5; scene.environmentRotation = new THREE.Euler(0, 2.2, 0);
 const camera = new THREE.PerspectiveCamera(40, 1, 1, 900);
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1)}));
-const scenePass = new RenderPass(scene, camera); composer.addPass(scenePass); let sceneRT = null;
-{ const r0 = scenePass.render.bind(scenePass); scenePass.render = (r, w, rb, ...a) => { sceneRT = rb; return r0(r, w, rb, ...a); }; }   // where the room itself was drawn this frame
+// two picture buffers with fixed jobs. The room is always drawn into the second, which smooths edges and keeps the depth for the lens blur;
+// the first only holds finished pictures, so it stays plain. Left to swap jobs every frame, both had to smooth: about 190 MB more on an iPad
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, depthBuffer: false}));
+composer.renderTarget2 = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1)});
+{ const r0 = composer.render.bind(composer); composer.render = dt => { composer.writeBuffer = composer.renderTarget1; composer.readBuffer = composer.renderTarget2; r0(dt); }; }
+let opening = true;   // behind the loading card the room is drawn tiny: its live light and real glass need some 300 MB at full size, for pictures nobody sees
+composer.addPass(new RenderPass(scene, camera));
 const bokeh = new BokehPass(scene, camera, {focus: 150, aperture: .00005, maxblur: .0025}); composer.addPass(bokeh);
 bokeh.materialBokeh.defines.DEPTH_PACKING = 0; bokeh.materialBokeh.needsUpdate = true;
 bokeh.render = function (r, writeBuffer, readBuffer) {
-  this.uniforms.tColor.value = readBuffer.texture; this.uniforms.tDepth.value = (sceneRT || readBuffer).depthTexture;
+  this.uniforms.tColor.value = readBuffer.texture; this.uniforms.tDepth.value = composer.renderTarget2.depthTexture;
   this.uniforms.nearClip.value = this.camera.near; this.uniforms.farClip.value = this.camera.far;
   r.setRenderTarget(this.renderToScreen ? null : writeBuffer); if (!this.renderToScreen) r.clear(); this._fsQuad.render(r); };
 const film = new ShaderPass({uniforms: {tDiffuse: {value: null}, t: {value: 0}, v: {value: .34}, g: {value: .007}, px: {value: new THREE.Vector2(1 / 1000, 1 / 1000)}},
@@ -719,7 +723,7 @@ async function reveal() {
   try { captureRoom(); } catch (e) {}
   const dv = discG.visible; try { if (!cur) { const f = R.find(r => r.face) || R[0]; setDisc(f); } discG.visible = true; } catch (e) {}
   try { if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera); } catch (e) {}
-  discG.visible = dv;
+  discG.visible = dv; opening = false; resize();
   try { const ge = gtao.enabled; gtao.enabled = SHADOWS; renderer.shadowMap.needsUpdate = true; composer.render(); gtao.enabled = false; composer.render(); gtao.enabled = ge; } catch (e) {}   // contact shadows built now, not the first time the room goes still
   await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(res))));
   const l = $('load'); if (l) l.remove();
@@ -811,7 +815,7 @@ function fullBleed() {
 }
 function resize() {
   try { fullBleed(); } catch (e) {}
-  const rc = renderer.domElement.getBoundingClientRect(), w = Math.round(rc.width) || innerWidth, h = Math.round(rc.height) || innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); film.uniforms.px.value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio())); camera.aspect = w / h; camera.updateProjectionMatrix();
+  const rc = renderer.domElement.getBoundingClientRect(), w = Math.round(rc.width) || innerWidth, h = Math.round(rc.height) || innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); composer.setPixelRatio(opening ? .1 : renderer.getPixelRatio()); film.uniforms.px.value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio())); camera.aspect = w / h; camera.updateProjectionMatrix();
   if (!camTween) cs = VIEWS[viewName]();
 }
 addEventListener('resize', resize); if (window.visualViewport) visualViewport.addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 300)); addEventListener('pageshow', () => setTimeout(resize, 100)); for (const t of [300, 1200, 3000]) setTimeout(resize, t);
@@ -1781,7 +1785,7 @@ window.__rrBakeReady = (async () => {
     for (const i of info.static) all[i].visible = false;   // still there for taps (the raycaster ignores visibility)
     scene.add(root);
     SHADOWS = false; renderer.shadowMap.enabled = false; gtao.enabled = false;
-    scene.traverse(o => { if (o.isLight && o.shadow) o.castShadow = false; if (o.isMesh) for (const m of [].concat(o.material)) if (m) m.needsUpdate = true; });
+    scene.traverse(o => { if (o.isLight && o.shadow) { o.castShadow = false; o.shadow.dispose(); } if (o.isMesh) for (const m of [].concat(o.material)) if (m) m.needsUpdate = true; });
     const lidGlass = [];
     // clear glass without the refraction pass: refraction redraws the whole room a second time every frame
     scene.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m && m.transmission > 0) { const edge = m.thickness > 1; m.transmission = 0; m.transparent = true; m.depthWrite = false; m.opacity = edge ? .45 : .2; m.userData.flatGlass = edge ? .38 : .115; m.needsUpdate = true; lidGlass.push(m); } });

@@ -2,6 +2,7 @@
 // Run a part by itself: node tools/review/check.cjs mishaps touch
 //   touch     a finger on the tone arm that iPadOS takes away, a resting palm, a side that ends under the finger
 //   picture   the device takes the graphics memory back: the room opens again, and never goes round in circles
+//   memory    the graphics memory the room needs on an iPad: too much, and iPadOS takes the picture away or reloads the app
 const L = require('./lib.cjs');
 
 const parts = {};
@@ -165,6 +166,57 @@ parts.picture = async ({ report, errs }) => {
   if (on) await p.touchscreen.tap(200, 60);
   s = await back();
   report('lost while a record plays: it plays on until a tap', on && st.playing && /Tap to open/.test(asks) && whole(s), [on, st, asks, s]);
+  report('no page errors', !errs(p).length, errs(p));
+  await p.b.close();
+};
+
+// adds up every buffer and picture the room asks the graphics chip for, at the size of an 11 inch iPad
+const countMemory = () => {
+  const G = WebGL2RenderingContext.prototype,
+    held = new Map(),
+    bound = {};
+  const M = (window.__mem = { now: 0, peak: 0 });
+  let unit = 0,
+    rb = null;
+  const PER_PIXEL = { [0x881a]: 8, [0x8814]: 16, [0x81a5]: 2, [0x8229]: 1, [0x822b]: 2, [0x822d]: 2, [0x8cad]: 8 }; // everything else the room uses takes 4 bytes
+  const drop = (k) => {
+    M.now -= held.get(k) || 0;
+    held.delete(k);
+  };
+  const hold = (k, bytes) => {
+    drop(k);
+    held.set(k, bytes);
+    M.now += bytes;
+    M.peak = Math.max(M.peak, M.now);
+  };
+  const after = (name, f) => {
+    const o = G[name];
+    G[name] = function (...a) {
+      f(...a);
+      return o.apply(this, a);
+    };
+  };
+  const cube = (t) => t >= 0x8513 && t <= 0x851a;
+  const tex = (t) => bound[unit + (cube(t) ? 'cube' : ':' + t)];
+  after('activeTexture', (u) => (unit = u));
+  after('bindTexture', (t, k) => (bound[unit + (cube(t) ? 'cube' : ':' + t)] = k));
+  after('bindRenderbuffer', (_, k) => (rb = k));
+  after('texStorage2D', (t, levels, f, w, h) => hold(tex(t), w * h * (PER_PIXEL[f] || 4) * (levels > 1 ? 4 / 3 : 1) * (cube(t) ? 6 : 1)));
+  after('texImage2D', (t, level, f, ...a) => {
+    const [w, h] = a.length > 3 ? a : [a[2] && a[2].width, a[2] && a[2].height];
+    if (!level && w && tex(t)) hold(tex(t), w * h * (PER_PIXEL[f] || 4) * (cube(t) ? 6 : 1));
+  });
+  after('renderbufferStorage', (_, f, w, h) => hold(rb, w * h * (PER_PIXEL[f] || 4)));
+  after('renderbufferStorageMultisample', (_, n, f, w, h) => hold(rb, n * w * h * (PER_PIXEL[f] || 4)));
+  after('deleteTexture', drop);
+  after('deleteRenderbuffer', drop);
+};
+parts.memory = async ({ report, errs }) => {
+  // frames come quickly here, as on a real iPad, so whatever is drawn behind the loading card counts too
+  const p = await L.open({ size: 'ipadL', dpr: 2, frameMs: 100, routes: (p) => p.addInitScript(countMemory) });
+  const m = await p.evaluate(() => ({ baked: window.__rrBakeState, sharp: __T.renderer.getPixelRatio(), inUse: Math.round(__mem.now / 1048576), most: Math.round(__mem.peak / 1048576) }));
+  report('graphics memory at iPad size, opening included: under 650 MB', m.baked === 'baked' && m.sharp === 2 && m.most > 300 && m.most < 650, m);
+  console.log('     ' + JSON.stringify(m));
   report('no page errors', !errs(p).length, errs(p));
   await p.b.close();
 };
