@@ -31,7 +31,7 @@ If you still want one, build **a small native shell around the room that already
 
 | | Web app now | Shell around the room | Full rewrite |
 | --- | --- | --- | --- |
-| Music without the Spotify app | Yes (**Here**) | Only if Spotify's web player runs inside the shell. Reports say it often does not, least of all on an iPad | No |
+| Music without the Spotify app | Yes (**Here**) | Only if Spotify's web player runs inside the shell. Other developers report that it does not on an iPad | No |
 | Waking a sleeping Spotify app | You open it by hand | Record Room can do it. The Spotify app shows for a moment | Same as the shell |
 | Speed of needle and Spotify app together | Over the internet | Directly on the device | Directly on the device |
 | Signing in | Sometimes finishes in Safari, then Copy and Paste | One tap in the Spotify app, kept in the iOS Keychain | Same as the shell |
@@ -74,7 +74,7 @@ Every step ends with something to try, and each one can be the last.
 2. **The shell.** The room as it is, full screen, with sign-in through the Spotify app, the Spotify remote control instead of the internet route, and the screen kept on. The web app stays online and unchanged. Collection and favorites move over with **Save a copy** and **Load a copy**.
 3. **What only an app can do.** A tap you can feel when the needle lands, a notification at the end of a side, and a widget with the record you played last.
 4. **One collection on both devices** through iCloud.
-5. **Only if the web page itself turns out to be the limit:** rebuild the room natively. Apple has retired SceneKit, so that would mean RealityKit. I would not plan for this now.
+5. **Only if the web page itself turns out to be the limit:** rebuild the room natively. Apple no longer develops SceneKit, its older 3D kit, so that would mean RealityKit. I would not plan for this now.
 
 **What I would need from you before step 1:** a yes to the 99 USD (or a Mac for the free route), and your devices for testing. I cannot run a real iPhone or iPad from here.
 
@@ -84,5 +84,5 @@ Spotify's own pages could not be opened directly from where this was written, so
 
 - Spotify: [access tiers](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers), [December 2026 changes](https://developer.spotify.com/blog/2026-12-08-updates-to-spotify-for-developers), [six months per sign-in](https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration), [iOS kit](https://github.com/spotify/ios-sdk) (read directly), [web player](https://developer.spotify.com/documentation/web-playback-sdk), [developer policy](https://developer.spotify.com/policy), [design rules](https://developer.spotify.com/documentation/design)
 - Reports from other developers, not official: [the web player inside an iPad app](https://community.spotify.com/t5/Spotify-for-Developers/Web-Player-not-supported-in-WKWebView-on-iPadOS/td-p/5138660), [it stops in the background](https://community.spotify.com/t5/Spotify-for-Developers/Web-Playback-SDK-behavior-inside-WKWebView-on-iOS/td-p/7456028), [waking the Spotify app](https://community.spotify.com/forum/en/discussion/7525466/feature-request-allow-ios-apps-to-wake-a-local-spotify-playback-session-without-starting-playback-o), [memory limits on iOS 26](https://discourse.threejs.org/t/memory-limit-crash-on-ios-26/86978)
-- Apple: [free and paid membership](https://developer.apple.com/support/compare-memberships), [TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/), [App Store rules](https://developer.apple.com/app-store/review/guidelines/), [SceneKit retired](https://developer.apple.com/videos/play/wwdc2025/288/)
+- Apple: [free and paid membership](https://developer.apple.com/support/compare-memberships), [TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/), [App Store rules](https://developer.apple.com/app-store/review/guidelines/), [from SceneKit to RealityKit](https://developer.apple.com/videos/play/wwdc2025/288/)
 - GitHub: [free Mac builds for public repos](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
