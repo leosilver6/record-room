@@ -1185,10 +1185,14 @@ function pick(e) {
   const targets = [...setHits, ...(phase === 'shelf' ? R.map(r => r.mesh) : phase === 'sleeve' ? [cur.mesh] : [armHit, ...hits, discM, ...(cur && cur.onEasel ? [cur.mesh] : [])])];
   const hit = ray.intersectObjects(targets, false)[0]; lastHit = hit; return hit && hit.object;
 }
+// the finger holding the arm is gone: it lifted, or iPadOS took the touch away (Control Center, a notification, the app switcher).
+// Either way the needle goes down where it is; without this the room stayed busy for good and answered nothing until it was reopened
+const letGo = () => { down = null; if (armDrag) armDrop(); };
 cvs.addEventListener('pointerdown', e => {
+  if (e.isPrimary) { pts.clear(); if (armDrag) letGo(); }   // a first finger: any other touch still listed never got its end, and would make every tap look like a pinch
   pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); cvs.setPointerCapture(e.pointerId);
   if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zf0 = tZf; if (down) down.moved = true; return; }
-  down = {x: e.clientX, y: e.clientY, t: performance.now(), yaw: tYaw, pitch: tPitch, moved: false};
+  down = {id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), yaw: tYaw, pitch: tPitch, moved: false};
   if ((phase === 'ready' || phase === 'loaded') && !busy && viewName === 'close' && pick(e) === armHit) down.arm = true;   // may become a drag of the tone arm
   nameAt(e);
   if (viewName === 'easel' && e.pointerType !== 'mouse') { const row = rowUnder(e); if (row) showSong(row); }
@@ -1198,7 +1202,7 @@ cvs.addEventListener('pointermove', e => {
   if (pts.size === 2) return;
   if (!down) { if (viewName === 'easel' && cur) { const row = rowUnder(e); cvs.style.cursor = row ? 'pointer' : 'default'; if (row !== songShown) showSong(row); return; } cvs.style.cursor = pick(e) ? 'pointer' : 'default'; nameAt(e); return; }
   const dx = e.clientX - down.x, dy = e.clientY - down.y; if (Math.hypot(dx, dy) > 6) down.moved = true;
-  if (down.moved && down.arm) { armDragMove(e); return; }
+  if (down.moved && down.arm) { if (busy && !armDrag) down.arm = false; else armDragMove(e); return; }   // the side ended just as the arm was touched: the turning record wins
   if (down.moved && phase === 'shelf' && zoomHalf !== null && !busy) { const o = pick(e), rr = o && o.userData.rec; if (rr && !rr.face && rr !== lifted) liftRec(rr); }
 });
 let zoomHalf = null, lifted = null;
@@ -1254,10 +1258,10 @@ function nameAt(e) {
 }
 cvs.addEventListener('pointerleave', e => { if (named) { named = null; ui(); } if (songShown && viewName === 'easel' && e.pointerType === 'mouse') showSong(null); });   // a finger always 'leaves' when it lifts
 const endPtr = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = 0; };
-cvs.addEventListener('pointercancel', e => { endPtr(e); down = null; });
+cvs.addEventListener('pointercancel', e => { endPtr(e); if (!down || down.id === e.pointerId) letGo(); });   // a resting palm that iPadOS ignores is cancelled too: the finger on the arm keeps it
 cvs.addEventListener('pointerup', e => {
   endPtr(e); const d = down; if (pts.size === 0) down = null;
-  if (d && d.arm && armDrag) { armDrop(); return; }
+  if (d && d.arm && armDrag) { if (d.id === e.pointerId) letGo(); return; }
   if (!d || d.moved || performance.now() - d.t > 600) return;
   const o = pick(e);
   if (o && o.userData.kind === 'settings') { settingsTap(o); return; }
