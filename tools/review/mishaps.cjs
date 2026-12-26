@@ -5,7 +5,7 @@
 //   memory    the graphics memory the room needs on an iPad: too much, and iPadOS takes the picture away or reloads the app
 //   spotify   the needle always stops the music, wherever it plays; one player in the page; one sign-in in two windows
 //   settings  switches act at once, a refused copy says so, and a cover that did not arrive is asked for again
-//   strip     the strip iPadOS shows under an app in a window has the color of the room's edge
+//   strip     the strip iPadOS shows under an app in a window has the color of the room's edge, and a Home Screen app grows to full height
 //   offline   a silent connection or a failing server: the copy on the device opens, in every light
 //   update    a new version arrives, whole or by half
 const fs = require('fs'),
@@ -447,6 +447,24 @@ parts.strip = async ({ report }) => {
     }, (await p.screenshot()).toString('base64'));
     report(light + ": the strip has the color of the room's edge", edge.room.every((v, i) => Math.abs(v - edge.strip[i]) <= 6), edge);
   }
+  // iPadOS 26 opens the app one status bar too short, and lets it grow when the page is as tall as the whole screen. This browser
+  // never opens short, so the full height is put in by hand: 32 px more than the window
+  const full = 852 + 32;
+  const page = await p.evaluate((full) => {
+    const rule = [...document.styleSheets].flatMap((s) => [...s.cssRules]).find((r) => r.media && /standalone/.test(r.media.mediaText) && /lvh/.test(r.cssText));
+    if (!rule) return null;
+    const css = [...rule.cssRules].map((r) => r.cssText).join('').replace(/100lvh/g, full + 'px');
+    document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
+    return [document.documentElement, document.body].map((e) => e.getBoundingClientRect().height);
+  }, full);
+  report('the Home Screen page is as tall as the whole screen, also in a window that opened too short', !!page && page.every((h) => h === full), page);
+  await p.setViewportSize({ width: 393, height: full });
+  await p.waitForTimeout(1500);
+  const grown = await p.evaluate(() => {
+    const c = document.getElementById('gl'), r = c.getBoundingClientRect();
+    return { window: innerHeight, top: r.top, bottom: r.bottom, stretched: Math.abs(c.width / c.height - r.width / r.height) > 0.01 };
+  });
+  report('the room fills the window once it has grown', grown.window === full && grown.top <= 0 && grown.bottom >= full && !grown.stretched, grown);
   await b.close();
 };
 
