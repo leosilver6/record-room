@@ -44,7 +44,7 @@ window.__motion = async id => {
   await go('pull', () => T.pull(r)); await go('take', () => T.takeOut()); await go('needle', () => T.armTap(), 1000);
   r.ms = T.sideEnd(r) - 10; await go('flip', () => {}, 9000); while (T.busy) await V.step();
   const flipped = r.side === 1;
-  await go('easel', () => { T.setView('easel', 1300); T.turnSleeve(r, true); }); await go('close', () => { T.turnSleeve(r, false); T.setView('close', 1500); });
+  await go('easel', () => { T.setView('easel', 1300); T.turnSleeve(r, true); }); const sharp = !!r.backLo; await go('close', () => { T.turnSleeve(r, false); T.setView('close', 1500); });
   await go('put back', () => T.putBack(), 500);
   // once more, put away with the back of the sleeve still showing
   await go('pull again', () => T.pull(r)); await go('take again', () => T.takeOut()); await go('back out', () => { T.setView('easel', 1300); T.turnSleeve(r, true); });
@@ -53,5 +53,5 @@ window.__motion = async id => {
   await go('pull third', () => T.pull(r)); await go('take third', () => T.takeOut()); await go('back out third', () => { T.setView('easel', 1300); T.turnSleeve(r, true); });
   T.turnSleeve(r, false); step = 'halfway'; await V.run(600, look); await go('put back halfway round', () => T.putBack(), 500);
   if (T.zoomHalf !== null) { T.zoomOut(); await V.idle(); }
-  return {done: flipped && T.phase === 'shelf', phase: T.phase + ' side ' + r.side, hits: Object.entries(hits).map(e => e.join(' ')), jumps};
+  return {done: flipped && T.phase === 'shelf', phase: T.phase + ' side ' + r.side, sharp, kept: !!r.backLo, hits: Object.entries(hits).map(e => e.join(' ')), jumps};
 };

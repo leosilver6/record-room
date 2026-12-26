@@ -15,6 +15,7 @@ import {initMenu, awakeOn, initIdle} from './menu.js';
 const D = buildRecords();               // the built-in list with this device's additions and removals
 import * as sp from './spotify.js';
 import {cover} from './covers.js';
+import {printBack, backColours} from './sleeve-back.js';
 import {TRACKS} from './tracks.js';
 import {blankAtlas, curlCards, bakeCards} from './polaroid-cards.js';
 import {DEBUG} from './debug.js';
@@ -137,7 +138,7 @@ function photoPass() { const W0 = new THREE.Color('#6a3f25'), seen = new Set();
     if (ud.wood) { const c = new THREE.Color(ud.tint || '#6a3f25'); m.color.setRGB(c.r / W0.r, c.g / W0.g, c.b / W0.b); m.normalMap = follow(m, 'walnut_n'); m.normalScale = new THREE.Vector2(.6, .6); m.roughnessMap = follow(m, 'walnut_r'); m.needsUpdate = true; }
     else if (m === wallMat) { m.normalMap = follow(m, 'wall_n'); m.normalScale = new THREE.Vector2(.15, .15); m.roughnessMap = follow(m, 'wall_r'); m.needsUpdate = true; }
     else if (o === mat && m.map.source === PHOTOS.felt_c.src) { m.normalMap = follow(m, 'felt_n'); m.roughnessMap = follow(m, 'felt_r'); m.needsUpdate = true; } } }); }
-const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+const rnd = (() => { let s = 7; const f = () => (s = (s * 16807) % 2147483647) / 2147483647; f.at = v => v === undefined ? s : (s = v); return f; })();   // rnd.at() reads its place in the sequence, rnd.at(v) returns to one
 // a wide walnut board with grain running along it and a few cathedral arches, for drawer fronts cut from one board
 function strobeTex() {
   const c = canvas(512, 32), x = c.getContext('2d'); x.fillStyle = '#b9bcc4'; x.fillRect(0, 0, 512, 32);
@@ -197,7 +198,6 @@ function frontCanvas(r) {
   paper(x, S, r.g === 0); return c;
 }
 // the back of the sleeve: title and artist, then side A and side B tracklists in two columns, small print at the foot
-const fmt = ms => { const t = Math.round(ms / 1000); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 // a record added from the menu has no printed tracklist: its songs come from its Spotify album, split where its sides split
 function autoTracks(r) {
   if (TRACKS[r.id]) return true;
@@ -206,49 +206,26 @@ function autoTracks(r) {
   if (!nA || nA >= al.tracks.length) nA = Math.ceil(al.tracks.length / 2);
   const row = t => [t.name || '', t.ms || 0]; TRACKS[r.id] = {A: al.tracks.slice(0, nA).map(row), B: al.tracks.slice(nA).map(row)}; return true;
 }
-function refreshBack(r) { if (!r.mesh) return; const b = r.mesh.material[1]; { const old = b.map.image; b.map.dispose(); if (old && old.width) old.width = old.height = 0; } b.map = lean(tex(backCanvas(r))); b.needsUpdate = true; }
-// a title that does not fit its column breaks between words onto up to three lines (the last one squeezes if it must)
-function wrapTitle(x, t, w) {
-  if (x.measureText(t).width <= w) return [t];
-  const words = t.split(' '), out = []; let line = '';
-  for (const wd of words) { const tryL = line ? line + ' ' + wd : wd; if (!line || x.measureText(tryL).width <= w || out.length === 2) line = tryL; else { out.push(line); line = wd; } }
-  out.push(line); return out;
-}
-function backCanvas(r) {
-  const S = 512, c = canvas(S, S), x = c.getContext('2d');
-  const pal = r.img && r.img.complete && r.img.naturalWidth ? (r.pal = r.pal || coverPalette(r.img)) : null;
-  const bg = pal ? pal.bg : r.bg, ink = pal ? pal.ink : r.fg;
-  x.fillStyle = bg; x.fillRect(0, 0, S, S);
-  const sh = x.createLinearGradient(0, 0, 0, S); sh.addColorStop(0, 'rgba(255,255,255,.05)'); sh.addColorStop(1, 'rgba(0,0,0,.12)'); x.fillStyle = sh; x.fillRect(0, 0, S, S);
-  const M0 = 34, SANS = '"Helvetica Neue",Helvetica,Arial,sans-serif';
-  x.fillStyle = ink; x.textBaseline = 'alphabetic';
-  x.font = `700 24px ${SANS}`; x.fillText(r.t, M0, 58, S - 2 * M0);
-  x.globalAlpha = .75; x.font = `400 15px ${SANS}`; x.fillText(r.a, M0, 80, S - 2 * M0); x.globalAlpha = 1;
-  x.fillStyle = ink; x.globalAlpha = .35; x.fillRect(M0, 96, S - 2 * M0, 1); x.globalAlpha = 1;
-  autoTracks(r); const tr = TRACKS[r.id], colW = (S - 2 * M0 - 24) / 2; r.backRows = [];
-  if (tr) {
-    const n0 = Math.max(tr.A.length, (tr.B || []).length);
-    let lh = Math.min(19, (S - 190) / Math.max(1, n0)), fs = Math.min(12, lh * .68), wr = null;
-    const lay = () => [tr.A, tr.B || []].map(list => list.map(([t, ms]) => { x.font = `400 ${fs}px ${SANS}`; const d = ms ? fmt(ms) : '', w = colW - 16 - x.measureText(d).width - 8, ls = wrapTitle(x, t, w);
-      return ls.length === 3 && x.measureText(ls[2]).width > w * 1.1 ? wrapTitle(x, t.replace(/\s*[[(]feat[^\])]*[\])]/i, ''), w) : ls; }));   // a guest list too long for three lines is left out, not squashed
-    for (let pass = 0; pass < 3; pass++) { wr = lay(); const n = Math.max(...wr.map(c => c.reduce((a, l) => a + l.length, 0)), 1); if (n <= n0 || pass === 2) break; lh = Math.min(19, (S - 190) / n); fs = Math.min(12, lh * .68); }   // more lines: a little tighter so the column still fits
-    [['A', tr.A], ['B', tr.B || []]].forEach(([side, list], ci) => {
-      if (!list.length) return;
-      const x0 = M0 + ci * (colW + 24); let y = 126;
-      x.globalAlpha = .9; x.font = `700 11px ${SANS}`; try { x.letterSpacing = '2px'; } catch (e) {} x.fillText('SIDE ' + side, x0, y); try { x.letterSpacing = '0px'; } catch (e) {} x.globalAlpha = 1; y += lh + 4;
-      list.forEach(([t, ms], k) => {
-        x.font = `400 ${fs}px ${SANS}`; x.globalAlpha = .6; x.fillText(String(k + 1), x0, y); x.globalAlpha = 1;
-        const d = ms ? fmt(ms) : '', dw = x.measureText(d).width, lines = wr[ci][k], y0 = y;
-        lines.forEach((ln, j) => { x.fillText(ln, x0 + 16, y, colW - 16 - dw - 8); if (j < lines.length - 1) y += lh; });
-        x.globalAlpha = .6; if (d) x.fillText(d, x0 + colW - dw, y0); x.globalAlpha = 1;
-        r.backRows.push({side: ci, k, x0: x0 / S, x1: (x0 + colW) / S, y0: (y0 - lh * .8) / S, y1: (y + lh * .25) / S}); y += lh;
-      });
-    });
-  } else {
-    x.globalAlpha = .9; x.font = `700 11px ${SANS}`; x.fillText('SIDE A', M0, 126); x.fillText('SIDE B', M0 + colW + 24, 126); x.globalAlpha = 1;
-  }
-  x.globalAlpha = .45; x.font = `400 9px ${SANS}`; x.fillText((r.z === 1 ? '33⅓ RPM' : '45 RPM') + '  ·  STEREO', M0, S - 30); x.globalAlpha = 1;
-  paper(x, S, r.g === 0); return c;
+function dropTex(t) { const c = t.image; t.dispose(); if (c && c.getContext && c.width) c.width = c.height = 0; }
+function refreshBack(r) { if (!r.mesh) return; const b = r.mesh.material[1]; softBack(r); dropTex(b.map); b.map = lean(tex(backCanvas(r))); if (cur === r) sharpBack(r); }
+// the large print is made while nothing moves, once a record is off the shelf, and let go when it is back
+function sharpBack(r) { if (r.backLo || TEX_K >= BACK_K) return;
+  const go = () => { if (cur !== r || r.backLo) return; if (busy || down || tweens.length) { setTimeout(go, 200); return; }
+    const t = lean(tex(backCanvas(r, BACK_K))), b = r.mesh.material[1]; renderer.initTexture(t); r.backLo = b.map; b.map = t; };
+  setTimeout(go, 60); }
+function softBack(r) { if (!r.backLo) return; const b = r.mesh.material[1]; dropTex(b.map); b.map = r.backLo; r.backLo = null; }
+// the back is drawn at normal size for the shelf and larger for the one record on the easel (BACK_K), so its print is sharp up close
+const BACK_K = 3;
+const catNo = r => ['ST-', 'SR ', 'LP ', 'MCA-', 'CL '][r.i % 5] + (1000 + r.i * 377 % 9000);
+function backCanvas(r, k = TEX_K) {
+  const S = 512, c = canvas(S, S, k), x = c.getContext('2d');
+  const pal = r.img && r.img.complete && r.img.naturalWidth ? (r.pal = r.pal || coverPalette(r.img)) : null, col = backColours(pal ? pal.bg : r.bg, pal ? pal.acc : r.fg);
+  x.fillStyle = col.bg; x.fillRect(0, 0, S, S);
+  const sh = x.createLinearGradient(0, 0, 0, S); sh.addColorStop(0, 'rgba(255,255,255,.05)'); sh.addColorStop(1, 'rgba(0,0,0,.08)'); x.fillStyle = sh; x.fillRect(0, 0, S, S);
+  // the wear goes under the print, and both sizes of one sleeve carry the same marks
+  if (r.wear === undefined) { r.wear = rnd.at(); paper(x, S, r.g === 0); } else { const now = rnd.at(); rnd.at(r.wear); paper(x, S, r.g === 0); rnd.at(now); }
+  autoTracks(r); r.backRows = printBack(x, S, r, TRACKS[r.id], col, [(r.z === 1 ? '33⅓ RPM' : '45 RPM') + '  ·  STEREO', catNo(r)]);
+  return c;
 }
 const FACES = ['600 {s}px Futura,"Trebuchet MS",sans-serif', 'italic 500 {s}px Didot,"Bodoni 72",Georgia,serif', '700 {s}px "Helvetica Neue",Arial,sans-serif', '500 {s}px "American Typewriter","Courier New",monospace', '600 {s}px "Gill Sans","Gill Sans MT",sans-serif', '700 {s}px Optima,Candara,sans-serif', '500 {s}px Georgia,serif', '800 {s}px Avenir,"Segoe UI",sans-serif'];
 // spine colours come from the cover itself: the strip along its left edge (where the spine wraps) and its strongest accent
@@ -283,7 +260,7 @@ function spineCanvas(r) {
   x.textAlign = 'left'; x.globalAlpha = .9; if (pal) x.fillStyle = pal.acc; x.fillText(A, -H / 2 + 40, 0); x.fillStyle = ink;
   x.globalAlpha = 1; x.fillText(T, -H / 2 + 40 + x.measureText(A).width + sz * 1.6, 0);
   x.font = `500 ${Math.max(9, sz * .7 | 0)}px "Helvetica Neue",Arial,sans-serif`; x.textAlign = 'right'; x.globalAlpha = .7;
-  x.fillText(['ST-', 'SR ', 'LP ', 'MCA-', 'CL '][r.i % 5] + (1000 + r.i * 377 % 9000), H / 2 - 24, 0);
+  x.fillText(catNo(r), H / 2 - 24, 0);
   x.restore(); x.globalAlpha = 1;
   // wear: rubbed edges and fading toward the top, only on the older albums
   if (r.g === 0) for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(${kind >= 4 && kind < 7 ? '255,255,255' : '0,0,0'},${.04 + rnd() * .08})`; x.fillRect(rnd() < .5 ? 0 : W - 2, rnd() * H, 2, 4 + rnd() * 30); }
@@ -685,11 +662,12 @@ function facePose(r) { const p = faceHome(r); r.home = p.pos; r.mesh.position.co
 function refreshCover(r) {
   { const sm = r.mesh.material[4]; { const old = sm.map.image; sm.map.dispose(); if (old && old.width) old.width = old.height = 0; } sm.map = lean(tex(spineCanvas(r))); sm.needsUpdate = true; }
   const m = r.mesh.material[0]; { const old = m.map.image; m.map.dispose(); if (old && old.width) old.width = old.height = 0; } m.map = lean(tex(frontCanvas(r))); m.needsUpdate = true;
-  { const b = r.mesh.material[1]; { const old = b.map.image; b.map.dispose(); if (old && old.width) old.width = old.height = 0; } b.map = lean(tex(backCanvas(r))); b.needsUpdate = true; }
+  refreshBack(r);
 }
 // real covers bundled with the page (covers/<id>.jpg); a photo the user picked still wins
 function loadCovers() {
-  const one = r => cover(r).then(im => { if (im) { r.img = im; refreshCover(r); } }).catch(() => {});
+  const type = import('./sleeve-fonts.js').then(m => m.load()).catch(() => {});   // the print on the backs waits for its typefaces
+  const one = r => Promise.all([cover(r).catch(() => null), type]).then(([im]) => { if (im) { r.img = im; refreshCover(r); } else refreshBack(r); }).catch(() => {});
   R.filter(r => !TRACKS[r.id]).forEach(r => { if (sp.signedIn()) sp.album(r).then(al => { if (al) { r.al = r.al || al; if (autoTracks(r)) refreshBack(r); } }).catch(() => {}); });   // added records: their song names, once Spotify answers
   const late = new Promise(res => setTimeout(res, 9000));   // a slow lookup for an added record never holds the room back for long
   return Promise.race([Promise.all(R.map(one)), late]);
@@ -995,7 +973,7 @@ async function pull(r) {
   if (cur) await putBack(true);
   cur = r; setDisc(r); prefetch(r); rpm = r.z === 1 ? 33.33 : 45; knobTo(); ui(); await slideOut(r);   // 12 inch at 33, 10 inch and 7 inch at 45
   discG.visible = true; discM.rotation.y = UPRIGHT; discPose(sleeveV.clone(), Math.PI / 2);
-  phase = 'sleeve'; busy = false; ui();
+  phase = 'sleeve'; busy = false; ui(); sharpBack(r);
 }
 async function takeOut() {
   if (busy || phase !== 'sleeve') return; busy = true; ui(); const r = cur;
@@ -1154,7 +1132,7 @@ async function putBack(silent) {
   await Promise.all([slideIn(r), setView(r.face ? 'shelf' : 'shelfZ', 1750)]); if (!r.face) zoomHalf = 0;   // back where you picked it, ready for the next one
   armTheta = ARM_REST; armUp = UP_REST; applyArm();
   r.side = 0; r.ms = 0;                              // back in its sleeve, it starts from the top next time
-  cur = null; phase = 'shelf'; busy = false; ui();
+  softBack(r); cur = null; phase = 'shelf'; busy = false; ui();
 }
 
 /* ---------- input: tap to select, drag to look around, pinch or scroll to zoom ---------- */
@@ -1704,7 +1682,7 @@ if (/[?&]bake=export/.test(location.search)) {
   import('./bake-export.js').then(m => { window.__rrBake = m; });
 }
 
-const BUILD_ID = 'd2f6903e';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
+const BUILD_ID = 'b4c7e21a';   // fixed per build: a new build always fetches bake.json fresh, and offline the copy on the device still matches
 window.__rrBakeState = 'loading';
 // a file that fails on a weak connection is asked for again (after half a second, then two) before the room gives up on its baked light
 const again = async (f, waits = [500, 2000]) => { for (;;) { try { return await f(); } catch (e) { if (!waits.length) throw e; await new Promise(r => setTimeout(r, waits.shift())); } } };
